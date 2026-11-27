@@ -71,7 +71,7 @@ Hébergement : **Vercel**. Données : **Supabase (plan gratuit)** — Postgres +
 
 | Dossier | Propriétaire |
 |---|---|
-| `supabase/**`, `src/server/**`, `src/app/api/**`, `src/middleware.ts` | Backend (Christ) |
+| `supabase/**`, `src/server/**`, `src/app/api/**`, `src/proxy.ts` | Backend (Christ) |
 | `src/app/**` (hors `api`), `src/components/**`, `src/lib/client/**`, `src/app/globals.css` | Frontend (Roxane) |
 | `src/types/contracts.ts`, `src/lib/ticket-layout.ts`, `src/lib/supabase/**`, `src/lib/format.ts` | Partagé — modifier seulement en coordination |
 

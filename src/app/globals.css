@@ -1,26 +1,266 @@
 @import "tailwindcss";
 
+/* ------------------------------------------------------------------
+   MollyScan : système visuel
+   Sombre par défaut (nuit profonde), thème clair via [data-theme="light"].
+   Toutes les couleurs passent par des jetons : ne jamais coder une
+   couleur d'interface en dur dans un composant.
+   ------------------------------------------------------------------ */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --bg: #0b0b12;
+  --surface: #12121c;
+  --surface-2: #1a1a28;
+  --surface-3: #232336;
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: rgb(255 255 255 / 0.18);
+  --fg: #f4f4f8;
+  --muted: #a6a6bc; /* 8,1:1 sur --bg */
+  --subtle: #8b8ba3; /* 5,6:1 sur --bg */
+  --accent: #a48dff; /* violet lisible sur fond sombre (6,9:1) */
+  --cta-bg: #f5f3ff;
+  --cta-fg: #0b0b12;
+  --focus: #c4b5ff;
+  --ok: #3ddc84;
+  --ok-strong: #0f7a37;
+  --danger: #ff6b7a;
+  --danger-strong: #c8102e;
+  --warn: #ffb547;
+  --warn-strong: #f59e0b;
+  --grain-opacity: 0.05;
+  --glass: rgb(18 18 28 / 0.72);
+  --shadow-lg: 0 24px 60px -20px rgb(0 0 0 / 0.7);
+
+  --violet: #7c5cff;
+  --rose: #ff5c8a;
+  --amber: #ffb547;
+  --signature: linear-gradient(115deg, #7c5cff 0%, #ff5c8a 52%, #ffb547 100%);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f5fb;
+  --surface: #ffffff;
+  --surface-2: #f0eff7;
+  --surface-3: #e6e4f1;
+  --line: rgb(18 18 28 / 0.1);
+  --line-strong: rgb(18 18 28 / 0.2);
+  --fg: #12121c;
+  --muted: #4f4f66; /* 7,9:1 */
+  --subtle: #62627a; /* 5,6:1 */
+  --accent: #5b3df0;
+  --cta-bg: #12121c;
+  --cta-fg: #ffffff;
+  --focus: #5b3df0;
+  --ok: #0f7a37;
+  --danger: #c8102e;
+  --warn: #9a5b00;
+  --grain-opacity: 0.025;
+  --glass: rgb(255 255 255 / 0.78);
+  --shadow-lg: 0 24px 60px -24px rgb(40 30 90 / 0.28);
+}
+
+/* Écrans de contrôle (scanneur) : toujours sombres, quel que soit le thème choisi */
+:root[data-theme="light"] .force-dark {
+  color-scheme: dark;
+  --bg: #0b0b12;
+  --surface: #12121c;
+  --surface-2: #1a1a28;
+  --surface-3: #232336;
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: rgb(255 255 255 / 0.18);
+  --fg: #f4f4f8;
+  --muted: #a6a6bc;
+  --subtle: #8b8ba3;
+  --accent: #a48dff;
+  --cta-bg: #f5f3ff;
+  --cta-fg: #0b0b12;
+  --focus: #c4b5ff;
+  --ok: #3ddc84;
+  --danger: #ff6b7a;
+  --warn: #ffb547;
+  --glass: rgb(18 18 28 / 0.72);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-cta: var(--cta-bg);
+  --color-cta-fg: var(--cta-fg);
+  --color-ok: var(--ok);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --color-violet: #7c5cff;
+  --color-rose: #ff5c8a;
+  --color-amber: #ffb547;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-display: var(--font-unbounded), var(--font-geist-sans), system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* ---------- Base ---------- */
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+/* Grain très léger : une seule image statique, aucun coût d'animation */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: rgb(124 92 255 / 0.45);
+  color: #fff;
+}
+
+/* ---------- Utilitaires de marque ---------- */
+
+@utility bg-signature {
+  background-image: var(--signature);
+}
+
+@utility text-signature {
+  background-image: var(--signature);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Bordure dégradée : la boîte garde son fond, le dégradé dessine 1 px autour */
+@utility ring-signature {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--signature) border-box;
+}
+
+@utility glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
+@utility font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Halo de fond (statique) */
+@utility aurora {
+  background:
+    radial-gradient(60% 50% at 15% 0%, rgb(124 92 255 / 0.22), transparent 70%),
+    radial-gradient(45% 40% at 90% 10%, rgb(255 92 138 / 0.16), transparent 70%),
+    radial-gradient(50% 45% at 60% 100%, rgb(255 181 71 / 0.1), transparent 70%);
+}
+
+/* ---------- Dialogue natif ---------- */
+
+dialog.ms-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg);
+  max-width: min(calc(100vw - 32px), 480px);
+  width: 100%;
+  max-height: calc(100dvh - 32px);
+  overflow: visible;
+}
+dialog.ms-dialog::backdrop {
+  background: rgb(5 5 10 / 0.72);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+dialog.ms-dialog[open] {
+  animation: ms-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes ms-pop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+}
+
+@keyframes ms-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@utility skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: ms-shimmer 1.4s linear infinite;
+}
+
+@keyframes ms-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@utility animate-spin-slow {
+  animation: ms-spin 0.9s linear infinite;
+}
+
+/* Ligne de balayage du viseur (transform uniquement → composité GPU) */
+@keyframes ms-scanline {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(var(--scan-h, 240px));
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

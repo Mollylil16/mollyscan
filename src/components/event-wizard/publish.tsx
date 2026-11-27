@@ -1,0 +1,244 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { m } from "motion/react";
+import { Check, CircleAlert, LoaderCircle } from "lucide-react";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { api, ApiClientError, errorMessage } from "@/lib/client/api";
+import { supabase } from "@/lib/client/auth";
+import type { AttachPosterInput, CreateEventInput, EventDTO } from "@/types/contracts";
+import type { PosterDraft } from "./draft";
+
+export type PublishStep = "create" | "upload" | "attach" | "generate";
+const ORDER: PublishStep[] = ["create", "upload", "attach", "generate"];
+const LABELS: Record<PublishStep, string> = {
+  create: "Création de l'événement",
+  upload: "Envoi de l'affiche et du fond de ticket",
+  attach: "Association au ticket",
+  generate: "Génération des QR codes uniques",
+};
+
+export type PublishState =
+  | { status: "idle" }
+  | { status: "running"; step: PublishStep; eventId: string | null }
+  | { status: "error"; step: PublishStep; eventId: string | null; message: string }
+  | { status: "done"; eventId: string; generated: number | null };
+
+async function uploadWithRetry(path: string, blob: Blob) {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { error } = await supabase().storage.from("posters").upload(path, blob, {
+      upsert: true,
+      contentType: "image/jpeg",
+      cacheControl: "3600",
+    });
+    if (!error) return;
+    lastErr = error;
+    await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+  }
+  throw new Error(
+    (lastErr as { message?: string })?.message?.includes("Payload too large")
+      ? "Image trop lourde pour l'envoi."
+      : "L'envoi de l'image a échoué. Vérifiez votre connexion et réessayez.",
+  );
+}
+
+/**
+ * Enchaîne création → envoi Storage → association → génération.
+ * En cas d'échec, `run(step)` reprend à l'étape fautive sans recréer ce qui existe déjà.
+ */
+export function usePublish({ input, poster, existingEventId }: { input: CreateEventInput | null; poster: PosterDraft | null; existingEventId?: string }) {
+  const [state, setState] = useState<PublishState>({ status: "idle" });
+  const eventIdRef = useRef<string | null>(existingEventId ?? null);
+  const running = useRef(false);
+
+  const run = useCallback(
+    async (from: PublishStep = eventIdRef.current ? "upload" : "create") => {
+      if (running.current || (!poster && from !== "generate")) return;
+      running.current = true;
+      let step: PublishStep = from;
+      try {
+        for (step of ORDER.slice(ORDER.indexOf(from))) {
+          setState({ status: "running", step, eventId: eventIdRef.current });
+          if (step === "create") {
+            if (!input) throw new Error("Informations manquantes.");
+            const { event } = await api<{ event: EventDTO }>("/api/events", { body: input });
+            eventIdRef.current = event.id;
+          } else if (step === "upload") {
+            const { data } = await supabase().auth.getUser();
+            if (!data.user) throw new ApiClientError(401, "unauthenticated", "Votre session a expiré. Reconnectez-vous puis reprenez.");
+            const base = `${data.user.id}/${eventIdRef.current}`;
+            await uploadWithRetry(`${base}/poster.jpg`, poster!.poster);
+            await uploadWithRetry(`${base}/ticket-bg.jpg`, poster!.background);
+          } else if (step === "attach") {
+            const { data } = await supabase().auth.getUser();
+            const base = `${data.user!.id}/${eventIdRef.current}`;
+            const body: AttachPosterInput = { posterPath: `${base}/poster.jpg`, ticketBgPath: `${base}/ticket-bg.jpg` };
+            await api(`/api/events/${eventIdRef.current}/poster`, { body });
+          } else {
+            try {
+              const res = await api<{ event: EventDTO; generated: number }>(`/api/events/${eventIdRef.current}/generate`, {
+                method: "POST",
+                body: {},
+                timeoutMs: 120_000,
+              });
+              setState({ status: "done", eventId: eventIdRef.current!, generated: res.generated });
+            } catch (e) {
+              if (e instanceof ApiClientError && e.status === 409) {
+                setState({ status: "done", eventId: eventIdRef.current!, generated: null });
+              } else throw e;
+            }
+          }
+        }
+      } catch (e) {
+        setState({ status: "error", step, eventId: eventIdRef.current, message: errorMessage(e) });
+      } finally {
+        running.current = false;
+      }
+    },
+    [input, poster],
+  );
+
+  return { state, run };
+}
+
+function CountUp({ to }: { to: number }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const dur = reduce ? 0 : Math.min(1400, 500 + to * 2);
+    const start = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = dur === 0 ? 1 : Math.min(1, (t - start) / dur);
+      setN(Math.round(to * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return <>{new Intl.NumberFormat("fr-FR").format(n)}</>;
+}
+
+/** Écran de génération : montre honnêtement chaque étape, puis le résultat réel. */
+export function PublishScreen({
+  state,
+  planned,
+  backgroundUrl,
+  onRetry,
+  onFinish,
+}: {
+  state: PublishState;
+  planned: number;
+  backgroundUrl: string;
+  onRetry: () => void;
+  /** si fourni, le bouton final appelle cette fonction au lieu de naviguer */
+  onFinish?: () => void;
+}) {
+  if (state.status === "idle") return null;
+  const currentIdx = state.status === "done" ? ORDER.length : ORDER.indexOf(state.step);
+  const done = state.status === "done";
+  const count = done ? (state.generated ?? planned) : planned;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-bg/95 px-4 py-10" role="dialog" aria-modal aria-labelledby="pub-title">
+      <div aria-hidden className="aurora pointer-events-none absolute inset-0" />
+      <div className="relative w-full max-w-md text-center">
+        {/* pile de tickets qui se distribuent : montre la multiplication affiche → N tickets */}
+        <div className="relative mx-auto h-52 w-full" aria-hidden>
+          {[-1, 0, 1].map((i) => (
+            <m.div
+              key={i}
+              className="absolute left-1/2 top-0 h-52 w-[117px] -ml-[58px] overflow-hidden rounded-xl shadow-[0_20px_40px_-12px_rgb(0_0_0/0.7)] ring-1 ring-white/10"
+              initial={{ rotate: 0, x: 0, y: 20, opacity: 0 }}
+              animate={{
+                rotate: done ? i * 12 : i * 4,
+                x: done ? i * 70 : i * 10,
+                y: done ? Math.abs(i) * 14 : 0,
+                opacity: 1,
+              }}
+              transition={{ type: "spring", stiffness: 160, damping: 18, delay: 0.1 + (i + 1) * 0.08 }}
+              style={{ zIndex: i === 0 ? 3 : 1 }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
+              <img src={backgroundUrl} alt="" className="size-full object-cover" />
+              <div className="absolute inset-x-[4.4%] bottom-[2.5%] top-[67%] rounded-md bg-white">
+                <div className="absolute left-[8%] top-[10%] aspect-square w-[42%] rounded-sm bg-[repeating-linear-gradient(90deg,#0B0B12_0_3px,transparent_3px_5px),repeating-linear-gradient(0deg,#0B0B12_0_3px,transparent_3px_6px)] opacity-80" />
+              </div>
+            </m.div>
+          ))}
+        </div>
+
+        <div className="mt-8">
+          {done ? (
+            <m.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+              <p id="pub-title" className="font-display text-6xl font-extrabold tabular text-signature">
+                <CountUp to={count} />
+              </p>
+              <p className="mt-2 font-display text-xl font-bold">{state.generated === null ? "tickets déjà générés" : "tickets uniques créés"}</p>
+              <p className="mt-2 text-muted">Chaque QR est signé et ne pourra passer qu&apos;une seule fois au portail.</p>
+              {onFinish ? (
+                <Button size="lg" block className="mt-8" onClick={onFinish}>
+                  Ouvrir le centre de contrôle
+                </Button>
+              ) : (
+                <ButtonLink href={`/evenements/${state.eventId}`} size="lg" block className="mt-8">
+                  Ouvrir le centre de contrôle
+                </ButtonLink>
+              )}
+            </m.div>
+          ) : (
+            <>
+              <h2 id="pub-title" className="font-display text-2xl font-bold">
+                {state.status === "error" ? "Une étape a échoué" : `Préparation de ${new Intl.NumberFormat("fr-FR").format(planned)} tickets…`}
+              </h2>
+              <ol className="mx-auto mt-6 max-w-sm space-y-3 text-left">
+                {ORDER.map((s, i) => {
+                  const isErr = state.status === "error" && i === currentIdx;
+                  const isDone = i < currentIdx;
+                  const isNow = state.status === "running" && i === currentIdx;
+                  return (
+                    <li key={s} className={cn("flex items-center gap-3 text-[15px]", i > currentIdx && "text-subtle")}>
+                      <span
+                        className={cn(
+                          "inline-flex size-7 shrink-0 items-center justify-center rounded-full",
+                          isDone && "bg-[rgb(61_220_132/0.16)] text-ok",
+                          isNow && "bg-[rgb(124_92_255/0.2)] text-accent",
+                          isErr && "bg-[rgb(255_107_122/0.16)] text-danger",
+                          !isDone && !isNow && !isErr && "bg-surface-2",
+                        )}
+                        aria-hidden
+                      >
+                        {isDone ? <Check className="size-4" /> : isNow ? <LoaderCircle className="size-4 animate-spin-slow" /> : isErr ? <CircleAlert className="size-4" /> : null}
+                      </span>
+                      <span className={cn(isNow && "font-semibold text-fg")}>
+                        {LABELS[s]}
+                        <span className="sr-only">{isDone ? " : terminé" : isNow ? " : en cours" : isErr ? " : échec" : ""}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+              {state.status === "error" && (
+                <div className="mt-6" role="alert">
+                  <p className="rounded-2xl bg-[rgb(255_107_122/0.12)] px-4 py-3 text-[15px] font-medium text-danger">{state.message}</p>
+                  <div className="mt-4 flex flex-col gap-3">
+                    <Button size="lg" onClick={onRetry} block>
+                      Reprendre à cette étape
+                    </Button>
+                    {state.eventId && (
+                      <ButtonLink href={`/evenements/${state.eventId}`} variant="ghost" block>
+                        Terminer plus tard depuis l&apos;événement
+                      </ButtonLink>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

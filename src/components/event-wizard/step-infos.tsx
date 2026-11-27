@@ -1,0 +1,56 @@
+"use client";
+
+import { TextAreaField, TextField } from "@/components/ui/field";
+import type { InfoDraft, InfoErrors } from "./draft";
+
+export function StepInfos({
+  value,
+  onChange,
+  errors,
+}: {
+  value: InfoDraft;
+  onChange: (v: InfoDraft) => void;
+  errors: InfoErrors;
+}) {
+  const set = (k: keyof InfoDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    onChange({ ...value, [k]: e.target.value });
+
+  return (
+    <div className="flex flex-col gap-5">
+      <TextField
+        label="Nom de l'événement"
+        placeholder="Ex. Afro Night Vol. 7"
+        value={value.name}
+        onChange={set("name")}
+        error={errors.name}
+        maxLength={120}
+        autoComplete="off"
+        required
+      />
+      <TextField
+        label="Lieu"
+        placeholder="Ex. Le Phare, Dakar"
+        value={value.venue}
+        onChange={set("venue")}
+        error={errors.venue}
+        maxLength={160}
+        required
+      />
+      <div className="grid grid-cols-[1.4fr_1fr] gap-3">
+        <TextField label="Date" type="date" value={value.date} onChange={set("date")} error={errors.date} required />
+        <TextField label="Heure" type="time" value={value.time} onChange={set("time")} error={errors.time} required />
+      </div>
+      <p className="-mt-2 text-[13px] text-subtle">Heure affichée telle quelle sur les tickets (heure de Dakar).</p>
+      <TextAreaField
+        label="Description"
+        optional
+        placeholder="Programme, artistes, consignes d'accès…"
+        value={value.description}
+        onChange={set("description")}
+        error={errors.description}
+        maxLength={2000}
+        rows={4}
+      />
+    </div>
+  );
+}

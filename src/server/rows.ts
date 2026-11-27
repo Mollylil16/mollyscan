@@ -1,0 +1,90 @@
+import "server-only";
+
+import type { EventStatus, PaymentMethod, ScanResultCode, TicketKind, TicketOrigin, TicketStatus } from "@/types/contracts";
+
+/** Lignes brutes de la base (snake_case), telles que renvoyées par PostgREST. */
+
+export interface EventRow {
+  id: string;
+  organizer_id: string;
+  name: string;
+  venue: string;
+  starts_at: string;
+  description: string | null;
+  poster_path: string | null;
+  ticket_bg_path: string | null;
+  status: EventStatus;
+  allow_resale: boolean;
+  resale_limit: number | null;
+  ticket_seq: number;
+  generated_at: string | null;
+  created_at: string;
+}
+
+export const EVENT_COLUMNS =
+  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, created_at";
+
+export interface TicketTypeRow {
+  id: string;
+  event_id: string;
+  name: string;
+  kind: TicketKind;
+  price: number | null;
+  quantity: number;
+  color: string;
+  sort: number;
+  created_at: string;
+}
+
+export const TICKET_TYPE_COLUMNS = "id, event_id, name, kind, price, quantity, color, sort, created_at";
+
+export interface TicketRow {
+  id: string;
+  event_id: string;
+  ticket_type_id: string;
+  serial: number;
+  code: string;
+  status: TicketStatus;
+  origin: TicketOrigin;
+  buyer_name: string | null;
+  buyer_phone: string | null;
+  used_at: string | null;
+  used_by: string | null;
+  created_at: string;
+}
+
+export interface ScannerRow {
+  id: string;
+  event_id: string;
+  label: string;
+  can_resell: boolean;
+  active: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+/** Jamais access_code_hmac dans les sélections renvoyées au client. */
+export const SCANNER_COLUMNS = "id, event_id, label, can_resell, active, last_seen_at, created_at";
+
+export interface ScanRow {
+  id: number;
+  event_id: string;
+  scanner_id: string | null;
+  ticket_id: string | null;
+  result: ScanResultCode;
+  created_at: string;
+}
+
+export interface SaleRow {
+  id: string;
+  event_id: string;
+  scanner_id: string | null;
+  ticket_id: string;
+  ticket_type_id: string;
+  amount: number;
+  payment_method: PaymentMethod;
+  payment_ref: string | null;
+  buyer_name: string | null;
+  buyer_phone: string;
+  created_at: string;
+}
