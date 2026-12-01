@@ -18,20 +18,31 @@ export function admin(): SupabaseClient {
 export const POSTERS_BUCKET = "posters";
 export const SIGNED_URL_TTL_SECONDS = 3600;
 
-/** PostgREST plafonne à 1000 lignes par requête : on pagine. */
+/**
+ * Lecture paginée. PostgREST plafonne le nombre de lignes par réponse (max-rows du projet, 1000 par
+ * défaut, possiblement moins) : une page plus courte que demandée ne prouve donc PAS la fin des données.
+ * On avance du nombre de lignes réellement reçues et on ne s'arrête que sur une page vide
+ * (ou quand `limit` lignes ont été lues).
+ */
 export async function fetchAll<T>(
   context: string,
   page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { code?: string; message?: string } | null }>,
-  pageSize = 1000,
+  opts: { pageSize?: number; start?: number; limit?: number } = {},
 ): Promise<T[]> {
+  const pageSize = opts.pageSize ?? 1000;
+  const limit = opts.limit ?? Number.POSITIVE_INFINITY;
   const out: T[] = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await page(from, from + pageSize - 1);
+  let from = opts.start ?? 0;
+  while (out.length < limit) {
+    const want = Math.min(pageSize, limit - out.length);
+    const { data, error } = await page(from, from + want - 1);
     if (error) dbError(context, error);
     const rows = data ?? [];
+    if (!rows.length) break;
     out.push(...rows);
-    if (rows.length < pageSize) return out;
+    from += rows.length;
   }
+  return out;
 }
 
 /** URLs signées (≈1 h) pour une liste de chemins ; les chemins null donnent null. */

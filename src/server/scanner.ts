@@ -1,11 +1,12 @@
 import "server-only";
 
-import { formatFCFA, formatSerial, formatTime, normalizePhone } from "@/lib/format";
+import { DEFAULT_WAVE_NUMBER, formatFCFA, formatSerial, formatTime, normalizePhone } from "@/lib/format";
 import type {
   ScannerDTO,
   ScanResponseDTO,
   ScanResultCode,
   ScannerSessionDTO,
+  ScanSource,
   SellInput,
   SellResponseDTO,
 } from "@/types/contracts";
@@ -48,6 +49,7 @@ export async function buildScannerSession(scanner: ScannerRow, event: EventRow):
       startsAt: event.starts_at,
       ticketBgUrl: event.ticket_bg_path ? (urls.get(event.ticket_bg_path) ?? null) : null,
       allowResale: event.allow_resale,
+      waveNumber: event.wave_number ?? DEFAULT_WAVE_NUMBER,
     },
     progress: { issued: p.issued, scanned: p.scanned },
     sellableTypes: canSell
@@ -69,6 +71,7 @@ const MESSAGES: Record<Exclude<ScanResultCode, "already_used">, string> = {
 
 interface RedeemResult {
   result: ScanResultCode;
+  replayed?: boolean;
   ticket: ScanResponseDTO["ticket"];
   firstUsedAt: string | null;
   firstUsedBy: string | null;
@@ -76,16 +79,28 @@ interface RedeemResult {
 }
 
 /**
- * Valide une charge utile scannée. Un QR dont la signature ne correspond pas à l'événement n'est
- * jamais validé : on regarde seulement s'il s'agit d'un vrai ticket d'un autre événement
- * (signature valide pour celui-ci) afin d'afficher « autre événement » plutôt que « invalide ».
+ * Valide une charge utile scannée.
+ *  - source « camera » (défaut) : seul le QR signé `MS1.…` est accepté ; un code nu lu par la caméra
+ *    (QR fabriqué contenant juste un code) est journalisé « invalid ».
+ *  - source « manual » : le code nu saisi à la main est accepté (journalisé comme tel).
+ * Un QR dont la signature ne correspond pas à l'événement n'est jamais validé : on regarde seulement
+ * s'il s'agit d'un vrai ticket d'un autre événement (signature valide pour celui-ci) afin d'afficher
+ * « autre événement » plutôt que « invalide ».
+ * `attemptId` rend le scan idempotent : un nouvel essai de la MÊME lecture par le MÊME scanneur
+ * répond « ok » (replayed) au lieu de « déjà utilisé ».
  */
-export async function scanPayload(scanner: ScannerRow, event: EventRow, payload: string): Promise<ScanResponseDTO> {
+export async function scanPayload(
+  scanner: ScannerRow,
+  event: EventRow,
+  payload: string,
+  source: ScanSource = "camera",
+  attemptId: string | null = null,
+): Promise<ScanResponseDTO> {
   const parsed = parseScanPayload(payload);
   let code: string | null = null;
 
   if (parsed?.kind === "manual") {
-    code = parsed.code;
+    if (source === "manual") code = parsed.code;
   } else if (parsed?.kind === "qr") {
     if (verifyTicketSignature(event.id, parsed.code, parsed.sig)) {
       code = parsed.code;
@@ -104,6 +119,8 @@ export async function scanPayload(scanner: ScannerRow, event: EventRow, payload:
     p_code: code,
     p_scanner_id: scanner.id,
     p_raw: payload.slice(0, 200),
+    p_source: source,
+    p_attempt_id: attemptId,
   });
   if (error) {
     if (error.code === "42501") throw forbidden("Accès scanneur révoqué.", "scanner_revoked");
@@ -120,6 +137,7 @@ export async function scanPayload(scanner: ScannerRow, event: EventRow, payload:
     result: r.result,
     message,
     ticket: r.ticket ?? null,
+    ...(r.replayed ? { replayed: true } : {}),
     firstUsedAt: r.firstUsedAt ?? null,
     firstUsedBy: r.firstUsedBy ?? null,
     progress: r.progress,
@@ -135,12 +153,29 @@ const SELL_ERRORS: Record<string, HttpError> = {
   invalid_payment_method: new HttpError(400, "invalid_payment_method", "Mode de paiement invalide."),
   payment_ref_required: new HttpError(400, "payment_ref_required", "Référence Wave requise."),
   payment_ref_used: conflict("Cette référence Wave a déjà été utilisée pour une autre vente.", "payment_ref_used"),
+  invalid_payment_ref: new HttpError(400, "invalid_payment_ref", "Référence Wave invalide (4 à 40 lettres ou chiffres)."),
+  idempotency_conflict: conflict("Cette vente a déjà été enregistrée par un autre accès.", "idempotency_conflict"),
   resale_limit_reached: conflict("Quota de revente atteint.", "resale_limit_reached"),
   not_found: new HttpError(404, "not_found", "Événement introuvable."),
 };
 
+/**
+ * Réf. Wave normalisée avant tout contrôle d'unicité : majuscules, sans espaces, tirets, points ni
+ * soulignés. « t-abc 123.x » et « TABC123X » sont la même référence. null si le format est invalide.
+ */
+export function normalizeWaveRef(input: string): string | null {
+  const ref = input.toUpperCase().replace(/[\s\-._]/g, "");
+  return /^[A-Z0-9]{4,40}$/.test(ref) ? ref : null;
+}
+
 export async function sellTicket(scanner: ScannerRow, event: EventRow, input: SellInput): Promise<SellResponseDTO> {
   if (!scanner.can_resell || !event.allow_resale) throw SELL_ERRORS.forbidden;
+  let paymentRef: string | null = null;
+  if (input.paymentMethod === "wave") {
+    if (!input.paymentRef) throw SELL_ERRORS.payment_ref_required;
+    paymentRef = normalizeWaveRef(input.paymentRef);
+    if (!paymentRef) throw SELL_ERRORS.invalid_payment_ref;
+  }
   const buyerPhone = normalizePhone(input.buyerPhone);
   if (buyerPhone.length < 8 || buyerPhone.length > 15) {
     throw new HttpError(400, "invalid_phone", "Numéro de téléphone invalide.");
@@ -155,7 +190,8 @@ export async function sellTicket(scanner: ScannerRow, event: EventRow, input: Se
       p_buyer_name: input.buyerName ?? null,
       p_buyer_phone: buyerPhone,
       p_payment_method: input.paymentMethod,
-      p_payment_ref: input.paymentMethod === "wave" ? (input.paymentRef ?? null) : null,
+      p_payment_ref: paymentRef,
+      p_idempotency_key: input.idempotencyKey ?? null,
     });
     if (error) {
       // Collision de code ticket (2^50 combinaisons : rarissime) → nouveau code. Les ventes d'un même

@@ -14,6 +14,7 @@ export type TicketOrigin = "batch" | "resale";
 export type EventStatus = "draft" | "published";
 export type ScanResultCode = "ok" | "already_used" | "invalid" | "wrong_event" | "void";
 export type PaymentMethod = "wave" | "cash";
+export type ScanSource = "camera" | "manual";
 
 export interface TicketTypeDTO {
   id: string;
@@ -35,6 +36,9 @@ export interface EventDTO {
   status: EventStatus;
   allowResale: boolean;
   resaleLimit: number | null;
+  /** Numéro Wave qui reçoit les paiements de la revente (format local affichable, ex. "0705019509").
+   *  null => numéro par défaut de la plateforme (DEFAULT_WAVE_NUMBER). */
+  waveNumber?: string | null;
   /** URLs signées (courte durée) ou null si pas encore d'affiche */
   posterUrl: string | null;
   ticketBgUrl: string | null;
@@ -70,6 +74,8 @@ export interface ScanLogDTO {
   result: ScanResultCode;
   createdAt: string;
   scannerLabel: string;
+  /** "manual" = code saisi à la main (pas de signature QR vérifiée) */
+  source?: ScanSource;
   ticket: { code: string; serial: number; typeName: string; color: string } | null;
 }
 
@@ -104,7 +110,12 @@ export interface CreateEventInput {
   startsAt: string; // ISO
   description?: string | null; // <= 2000
   allowResale: boolean;
+  /** défaut proposé par l'assistant : 20 si la revente est activée */
   resaleLimit?: number | null;
+  /** chiffres uniquement, 8..15 ; null/absent => numéro par défaut */
+  waveNumber?: string | null;
+  /** UUID généré par l'assistant : rejouer la création avec la même clé renvoie le même brouillon (pas de doublon) */
+  clientRef?: string;
   ticketTypes: {
     name: string; // 1..40
     kind: TicketKind;
@@ -117,6 +128,7 @@ export interface CreateEventInput {
 // GET /api/events -> { events: (EventDTO & { totalIssued: number; totalScanned: number })[] }
 // GET /api/events/:id -> { event: EventDTO }
 // PATCH /api/events/:id  (draft uniquement pour ticketTypes) -> { event: EventDTO }
+// DELETE /api/events/:id (brouillon uniquement, 409 sinon) -> { ok: true }
 export type UpdateEventInput = Partial<CreateEventInput>;
 
 // POST /api/events/:id/poster -> { event: EventDTO }
@@ -133,6 +145,8 @@ export interface AttachPosterInput {
 // GET /api/events/:id/scans?result=&cursor= -> { items: ScanLogDTO[]; nextCursor: string | null }
 // GET /api/events/:id/sales -> { items: SaleDTO[] }
 // GET /api/events/:id/export.csv -> text/csv (tickets + statut)
+// GET /api/events/:id/sales.csv  -> text/csv (ventes : date, scanneur, catégorie, montant, mode, réf. Wave normalisée,
+//                                   téléphone acheteur, code ticket) — rapprochement avec le relevé Wave Business
 
 // GET  /api/events/:id/scanners -> { items: ScannerDTO[] }
 // POST /api/events/:id/scanners -> { scanner: ScannerDTO; accessCode: string }  (code affiché UNE fois)
@@ -147,13 +161,32 @@ export interface UpdateScannerInput {
   label?: string;
 }
 
-// GET /api/events/:id/tickets.pdf?layout=a4|single&type=<ticketTypeId>  -> application/pdf
-// POST /api/events/:id/print-links -> { url: string; expiresAt: string }
-export interface CreatePrintLinkInput {
-  expiresInHours?: number; // défaut 72, max 168
+// Les PDF sont découpés en parties de PRINT_PART_SIZE tickets (limite de 4,5 Mo par réponse sur Vercel).
+// GET /api/events/:id/print-info?type=<ticketTypeId> -> PrintInfoDTO
+// GET /api/events/:id/tickets.pdf?layout=a4|single&type=<ticketTypeId>&part=<1..N>  -> application/pdf (part défaut 1)
+export interface PrintInfoDTO {
+  totalTickets: number;
+  partSize: number;
+  parts: { part: number; fromSerial: number; toSerial: number; count: number }[];
 }
-// GET /api/print/:token -> { event: { name, venue, startsAt }; totalTickets: number; byType: {name,count}[] }
-// GET /api/print/:token/pdf?layout=a4|single -> application/pdf (sans compte)
+// POST /api/events/:id/print-links -> { url: string; expiresAt: string; link: PrintLinkDTO }
+export interface CreatePrintLinkInput {
+  expiresInHours?: number; // défaut 24, max 72 ; toujours plafonné à l'heure de début de l'événement
+}
+// GET    /api/events/:id/print-links            -> { items: PrintLinkDTO[] }
+// DELETE /api/events/:id/print-links/:linkId    -> { ok: true }   (révocation immédiate)
+export interface PrintLinkDTO {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  /** nombre de PDF téléchargés via ce lien (max MAX_PRINT_DOWNLOADS, puis refus 410) */
+  downloads: number;
+  maxDownloads: number;
+  lastDownloadAt: string | null;
+}
+// GET /api/print/:token -> { event: { name, venue, startsAt }; totalTickets: number; byType: {name,count}[]; parts: PrintInfoDTO["parts"]; downloadsLeft: number }
+// GET /api/print/:token/pdf?layout=a4|single&part=<1..N> -> application/pdf (sans compte ; 410 si révoqué/épuisé)
 
 // POST /api/events/:id/tickets/:code/void -> { ok: true }
 
@@ -174,6 +207,8 @@ export interface ScannerSessionDTO {
     startsAt: string;
     ticketBgUrl: string | null;
     allowResale: boolean;
+    /** numéro Wave effectif (celui de l'événement ou le défaut), à afficher en grand à l'écran de vente */
+    waveNumber?: string;
   };
   progress: { issued: number; scanned: number };
   /** catégories vendables sur place (paid uniquement), vide si pas de droit de revente */
@@ -184,6 +219,13 @@ export interface ScannerSessionDTO {
 export interface ScanInput {
   /** contenu brut du QR (MS1.code.sig) OU code ticket saisi à la main */
   payload: string;
+  /** "camera" : seul le format signé MS1 est accepté. "manual" : code nu accepté, journalisé comme saisie manuelle.
+   *  Absent => "camera". */
+  source?: ScanSource;
+  /** UUID généré par le client pour UNE lecture physique, renvoyé à l'identique lors d'un nouvel essai après erreur
+   *  réseau/serveur. Le serveur répond "ok" à un nouvel essai seulement si c'est CE même attemptId (et ce même
+   *  scanneur) qui a validé le ticket. Le client ne transforme JAMAIS lui-même un résultat en "ok". */
+  attemptId?: string;
 }
 export interface ScanResponseDTO {
   result: ScanResultCode;
@@ -196,6 +238,8 @@ export interface ScanResponseDTO {
     color: string;
     buyerName: string | null;
   } | null;
+  /** true si "ok" correspond au rejeu d'un essai déjà validé (même attemptId) */
+  replayed?: boolean;
   /** si already_used */
   firstUsedAt: string | null;
   firstUsedBy: string | null;
@@ -210,7 +254,9 @@ export interface SellInput {
   buyerName?: string | null;
   buyerPhone: string; // format international, ex. 221771234567
   paymentMethod: PaymentMethod;
-  paymentRef?: string | null; // requis si wave
+  paymentRef?: string | null; // requis si wave ; normalisé serveur (majuscules, sans espaces ni séparateurs)
+  /** UUID généré par le client à l'ouverture du formulaire : un double envoi renvoie la même vente */
+  idempotencyKey?: string;
 }
 export interface SellResponseDTO {
   ticket: { code: string; serial: number; typeName: string; url: string };

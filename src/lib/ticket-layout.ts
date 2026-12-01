@@ -77,3 +77,6 @@ export function toPdf(
 export function fontPxToPt(px: number): number {
   return pxToMm(px) * MM_TO_PT;
 }
+
+/** Nombre de tickets max par fichier PDF (≈ 2,3 Ko/ticket + fond ≈ 0,5 Mo → < 4,5 Mo, limite de réponse Vercel). */
+export const PRINT_PART_SIZE = 800;

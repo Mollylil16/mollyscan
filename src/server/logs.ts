@@ -10,7 +10,7 @@ import { TICKET_TYPE_COLUMNS, type SaleRow, type ScanRow, type TicketTypeRow } f
  * simples sur les tables de l'événement, puis jointure en mémoire.
  */
 
-export const SCAN_COLUMNS = "id, event_id, scanner_id, ticket_id, result, created_at";
+export const SCAN_COLUMNS = "id, event_id, scanner_id, ticket_id, result, source, replayed, created_at";
 export const SALE_COLUMNS =
   "id, event_id, scanner_id, ticket_id, ticket_type_id, amount, payment_method, payment_ref, buyer_name, buyer_phone, created_at";
 
@@ -67,6 +67,7 @@ export async function toScanLogs(eventId: string, rows: ScanRow[]): Promise<Scan
       result: r.result,
       createdAt: r.created_at,
       scannerLabel: (r.scanner_id && lk.scanners.get(r.scanner_id)) || "—",
+      ...(r.source ? { source: r.source } : {}),
       ticket: t ? { code: t.code, serial: t.serial, typeName: type?.name ?? "—", color: type?.color ?? "#7C5CFF" } : null,
     };
   });

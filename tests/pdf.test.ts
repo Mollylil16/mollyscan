@@ -104,14 +104,35 @@ describe("texte", () => {
 });
 
 describe.runIf(process.env.BENCH === "1")("performance", () => {
-  it("1000 tickets A4 avec fond photo 1080×1920", async () => {
-    const background = makePng(1080, 1920, true);
-    const tickets = makeTickets(1000);
+  /** Fond « photo » JPEG 1080×1920 : bruit flouté (texture d'affiche), qualité 85, comme l'assistant. */
+  async function realisticJpeg(): Promise<Uint8Array> {
+    const { default: sharp } = await import("sharp");
+    const w = 1080;
+    const h = 1920;
+    const raw = Buffer.alloc(w * h * 3);
+    let seed = 7;
+    for (let i = 0; i < raw.length; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      raw[i] = (seed >> 16) & 255;
+    }
+    return new Uint8Array(
+      await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).blur(1.2).modulate({ saturation: 1.6 }).jpeg({ quality: 85 }).toBuffer(),
+    );
+  }
+
+  it("une partie de 800 tickets (PRINT_PART_SIZE) avec fond JPEG réaliste : < 4 Mo et < 15 s", async () => {
+    const { PRINT_PART_SIZE } = await import("@/lib/ticket-layout");
+    const background = await realisticJpeg();
+    const tickets = makeTickets(PRINT_PART_SIZE);
     for (const layout of ["a4", "single"] as const) {
       const t0 = performance.now();
       const bytes = await renderTicketsPdf({ event: EVENT, tickets, background, layout });
       const ms = performance.now() - t0;
-      console.log(`[bench] ${layout} : 1000 tickets en ${Math.round(ms)} ms, ${(bytes.length / 1e6).toFixed(1)} Mo`);
+      console.log(
+        `[bench] ${layout} : ${PRINT_PART_SIZE} tickets en ${Math.round(ms)} ms, ${(bytes.length / 1e6).toFixed(2)} Mo (fond ${(background.length / 1e3).toFixed(0)} ko)`,
+      );
+      expect(bytes.length).toBeLessThan(4_000_000);
+      expect(ms).toBeLessThan(15_000);
     }
   }, 300_000);
 });

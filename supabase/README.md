@@ -2,7 +2,9 @@
 
 ## Appliquer les migrations
 
-Ordre obligatoire : `migrations/0001_init.sql` puis `migrations/0002_functions.sql`.
+Ordre obligatoire : `migrations/0001_init.sql`, `migrations/0002_functions.sql`, puis
+`migrations/0003_hardening.sql` (une transaction, rejouable ; remplace les signatures de
+`redeem_ticket` et `sell_ticket` : déployer le code serveur correspondant en même temps).
 
 **Option A — SQL Editor (le plus simple sur le plan gratuit)** : Dashboard → SQL Editor → coller le
 contenu de `0001_init.sql` → Run, puis idem pour `0002_functions.sql`.
@@ -20,7 +22,9 @@ Vérifications après application :
 - Database → Tables : 9 tables, toutes avec « RLS enabled ».
 - Storage : bucket `posters` **privé**, 10 Mo max, PNG/JPEG/WebP.
 - Database → Functions : `redeem_ticket`, `sell_ticket`, `generate_tickets`, `next_serials`,
-  `event_stats`, `events_progress`, `create_event`, `replace_ticket_types`.
+  `event_stats`, `events_progress`, `create_event`, `replace_ticket_types` et, après 0003,
+  `print_parts`, `register_print_download`, `rate_limit_hit`, `login_attempt_begin`,
+  `login_attempt_succeeded`.
 - Advisors → Security : aucune alerte RLS attendue.
 
 Retour arrière (destructeur, base de test uniquement) : `rollback/down_0002_0001.sql`.
@@ -50,4 +54,4 @@ invalide tous les codes d'accès scanneur.
 
 - Le projet est mis en pause après 7 jours sans activité : le réveiller avant un événement.
 - Pas de sauvegarde automatique téléchargeable : exporter le CSV des tickets avant l'événement.
-- `login_attempts` est purgée automatiquement (lignes de plus de 24 h).
+- `login_attempts` et `rate_hits` sont purgées automatiquement (lignes de plus de 24 h).

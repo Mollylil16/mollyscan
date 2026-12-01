@@ -23,6 +23,8 @@ const schema = z
       .nullable()
       .optional()
       .transform((v) => v || null),
+    // un double envoi du même formulaire renvoie la même vente
+    idempotencyKey: z.uuid().optional(),
   })
   .refine((v) => v.paymentMethod !== "wave" || !!v.paymentRef, {
     path: ["paymentRef"],

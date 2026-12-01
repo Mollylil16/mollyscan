@@ -1,6 +1,14 @@
 import "server-only";
 
-import type { EventStatus, PaymentMethod, ScanResultCode, TicketKind, TicketOrigin, TicketStatus } from "@/types/contracts";
+import type {
+  EventStatus,
+  PaymentMethod,
+  ScanResultCode,
+  ScanSource,
+  TicketKind,
+  TicketOrigin,
+  TicketStatus,
+} from "@/types/contracts";
 
 /** Lignes brutes de la base (snake_case), telles que renvoyées par PostgREST. */
 
@@ -18,11 +26,13 @@ export interface EventRow {
   resale_limit: number | null;
   ticket_seq: number;
   generated_at: string | null;
+  /** numéro Wave de l'événement (chiffres), null => DEFAULT_WAVE_NUMBER */
+  wave_number: string | null;
   created_at: string;
 }
 
 export const EVENT_COLUMNS =
-  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, created_at";
+  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, created_at";
 
 export interface TicketTypeRow {
   id: string;
@@ -72,6 +82,9 @@ export interface ScanRow {
   scanner_id: string | null;
   ticket_id: string | null;
   result: ScanResultCode;
+  /** null pour les scans antérieurs à la migration 0003 */
+  source: ScanSource | null;
+  replayed: boolean;
   created_at: string;
 }
 

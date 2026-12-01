@@ -26,7 +26,7 @@ export const GET = handle(async () => {
   return json({ events });
 });
 
-// POST /api/events -> { event: EventDTO }
+// POST /api/events -> { event: EventDTO }  (idempotent avec clientRef)
 export const POST = handle(async (req: NextRequest) => {
   const { userId, email } = await requireUser();
   const input = await readJson(req, createEventSchema);
@@ -46,6 +46,9 @@ export const POST = handle(async (req: NextRequest) => {
       description: input.description ?? null,
       allow_resale: input.allowResale,
       resale_limit: input.resaleLimit ?? null,
+      wave_number: input.waveNumber ?? null,
+      // rejouer avec la même clé renvoie le brouillon déjà créé (double clic, réseau instable)
+      client_ref: input.clientRef ?? null,
     },
     p_types: ticketTypesToRows(input.ticketTypes),
   });

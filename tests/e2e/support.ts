@@ -2,10 +2,12 @@
  * Outils de la recette E2E. Aucune valeur secrète n'est écrite ici ni journalisée :
  * les variables sont lues depuis `.env.local` comme le fait Next (`@next/env`).
  */
+import { createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { ApiError } from "@/types/contracts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // Même ordre que `next dev` (.env, .env.local, .env.development…). `@next/env` ignore .env.local
@@ -95,7 +97,7 @@ export interface HttpResult<T = unknown> {
   raw: Uint8Array;
 }
 
-export async function http<T = any>(
+export async function http<T = unknown>(
   path: string,
   init: { method?: string; json?: unknown; cookie?: string; headers?: Record<string, string> } = {},
 ): Promise<HttpResult<T>> {
@@ -120,6 +122,25 @@ export async function http<T = any>(
   return { status: res.status, headers: res.headers, body: parsed as T, raw };
 }
 
+/** Code d'erreur d'une réponse ApiError (undefined si la réponse n'en est pas une). */
+export function errorCode(res: HttpResult<unknown>): string | undefined {
+  const body = res.body as Partial<ApiError> | null;
+  return body && typeof body === "object" ? body.error?.code : undefined;
+}
+
+/**
+ * Charge utile QR signée, recalculée indépendamment du serveur (même définition que
+ * ARCHITECTURE.md). Les tickets du lot n'ont plus de version numérique publique : c'est la seule
+ * façon pour la recette d'obtenir le QR imprimé. Le secret n'est jamais journalisé.
+ */
+export function qrPayloadFor(eventId: string, code: string): string {
+  const sig = createHmac("sha256", need("TICKET_SIGNING_SECRET"))
+    .update(`${eventId}.${code}`)
+    .digest("base64url")
+    .slice(0, 16);
+  return `MS1.${code}.${sig}`;
+}
+
 /** Session scanneur : cookie httpOnly `ms_scanner` posé par /api/scanner/login. */
 export class ScannerSession {
   cookie = "";
@@ -132,7 +153,7 @@ export class ScannerSession {
     return res;
   }
 
-  call<T = any>(path: string, json?: unknown) {
+  call<T = unknown>(path: string, json?: unknown) {
     return http<T>(path, { json, cookie: this.cookie, headers: { "x-forwarded-for": this.ip } });
   }
 }

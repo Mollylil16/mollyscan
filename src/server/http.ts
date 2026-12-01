@@ -111,11 +111,36 @@ export function readQuery<S extends z.ZodType>(req: NextRequest, schema: S): z.i
   return parseWith(schema, raw);
 }
 
-/** IP client : premier élément de x-forwarded-for (positionné par Vercel), sinon x-real-ip. */
+/**
+ * Identité réseau du client pour la limitation de débit : premier élément de x-forwarded-for
+ * (positionné par Vercel), sinon x-real-ip. Une adresse IPv6 est ramenée à son préfixe /64
+ * (un même abonné dispose de tout le /64) ; une IPv4 mappée (::ffff:a.b.c.d) redevient IPv4.
+ */
 export function clientIp(req: NextRequest): string {
   const fwd = req.headers.get("x-forwarded-for");
   const ip = fwd?.split(",")[0]?.trim() || req.headers.get("x-real-ip")?.trim() || "unknown";
-  return ip.slice(0, 64);
+  return ipBucket(ip).slice(0, 64);
+}
+
+export function ipBucket(raw: string): string {
+  let ip = raw.trim().toLowerCase();
+  if (ip.startsWith("[")) ip = ip.slice(1, ip.indexOf("]") > 0 ? ip.indexOf("]") : undefined); // [v6]:port
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1];
+  const v4 = /^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(ip); // IPv4, port éventuel retiré
+  if (v4) return v4[1];
+  if (!ip.includes(":")) return ip;
+  ip = ip.split("%")[0]; // zone d'interface
+  const [head, tail] = ip.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  if (tail === undefined && h.length !== 8) return ip; // forme inattendue : telle quelle
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return ip;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
 }
 
 /** Échec d'un appel Supabase : on journalise le code, jamais la requête complète. */

@@ -49,6 +49,15 @@ const optionalText = (max: number) =>
     .optional()
     .transform((v) => (v ? v : v === undefined ? undefined : null));
 
+/** Numéro Wave : on garde les chiffres (« 07 05 01 95 09 » → « 0705019509 »), 8 à 15. null => défaut. */
+const waveNumberInput = z
+  .string()
+  .max(32)
+  .nullable()
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === null ? null : v.replace(/\D/g, "") || null))
+  .refine((v) => v == null || /^[0-9]{8,15}$/.test(v), "Numéro Wave : 8 à 15 chiffres.");
+
 const eventFields = {
   name: z.string().trim().min(2).max(120),
   venue: z.string().trim().min(2).max(160),
@@ -56,10 +65,12 @@ const eventFields = {
   description: optionalText(2000),
   allowResale: z.boolean(),
   resaleLimit: z.number().int().min(0).max(100_000).nullable().optional(),
+  waveNumber: waveNumberInput,
   ticketTypes: ticketTypesInput,
 };
 
-export const createEventSchema = z.object(eventFields);
+export const createEventSchema = z.object({ ...eventFields, clientRef: z.uuid().optional() });
+// clientRef n'a de sens qu'à la création : ignoré (retiré) en modification
 export const updateEventSchema = z.object(eventFields).partial();
 
 export type CreateEventParsed = z.infer<typeof createEventSchema>;
@@ -112,6 +123,7 @@ export function toEventDTO(row: EventRow, types: TicketTypeRow[], urls: Map<stri
     status: row.status,
     allowResale: row.allow_resale,
     resaleLimit: row.resale_limit,
+    waveNumber: row.wave_number,
     posterUrl: row.poster_path ? (urls.get(row.poster_path) ?? null) : null,
     ticketBgUrl: row.ticket_bg_path ? (urls.get(row.ticket_bg_path) ?? null) : null,
     ticketTypes: types.map(toTicketTypeDTO),

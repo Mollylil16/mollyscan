@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { requireEventOwner } from "@/server/auth";
-import { admin } from "@/server/db";
+import { admin, POSTERS_BUCKET } from "@/server/db";
 import { buildEventDTO, ticketTypesToRows, updateEventSchema } from "@/server/events";
-import { conflict, dbError, handle, json, readJson } from "@/server/http";
+import { assertSameOrigin, conflict, dbError, handle, json, readJson } from "@/server/http";
 import { EVENT_COLUMNS, type EventRow } from "@/server/rows";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -31,6 +31,7 @@ export const PATCH = handle(async (req: NextRequest, ctx: Ctx) => {
   if (input.description !== undefined) patch.description = input.description;
   if (input.allowResale !== undefined) patch.allow_resale = input.allowResale;
   if (input.resaleLimit !== undefined) patch.resale_limit = input.resaleLimit;
+  if (input.waveNumber !== undefined) patch.wave_number = input.waveNumber;
 
   let row = event;
   if (Object.keys(patch).length) {
@@ -56,4 +57,38 @@ export const PATCH = handle(async (req: NextRequest, ctx: Ctx) => {
   }
 
   return json({ event: await buildEventDTO(row) });
+});
+
+// DELETE /api/events/:id -> { ok: true }  (brouillon uniquement, 409 sinon)
+// La ligne est supprimée d'abord, sous condition « draft » (une génération concurrente l'emporte),
+// puis les fichiers Storage de l'événement ({organizer_id}/{event_id}/…).
+export const DELETE = handle(async (req: NextRequest, ctx: Ctx) => {
+  assertSameOrigin(req);
+  const { id } = await ctx.params;
+  const { userId, event } = await requireEventOwner(id);
+  if (event.status !== "draft") {
+    throw conflict("Un événement dont les tickets sont générés ne peut pas être supprimé.", "not_draft");
+  }
+
+  const { data: deleted, error } = await admin()
+    .from("events")
+    .delete()
+    .eq("id", event.id)
+    .eq("status", "draft")
+    .select("id");
+  if (error) dbError("events:delete", error);
+  if (!deleted?.length) {
+    throw conflict("Un événement dont les tickets sont générés ne peut pas être supprimé.", "not_draft");
+  }
+
+  const prefix = `${userId}/${event.id}`;
+  const bucket = admin().storage.from(POSTERS_BUCKET);
+  const { data: files, error: listError } = await bucket.list(prefix, { limit: 1000 });
+  if (listError) {
+    console.error("[events:delete] liste Storage :", listError.message);
+  } else if (files?.length) {
+    const { error: removeError } = await bucket.remove(files.filter((f) => f.id).map((f) => `${prefix}/${f.name}`));
+    if (removeError) console.error("[events:delete] suppression Storage :", removeError.message);
+  }
+  return json({ ok: true as const });
 });
