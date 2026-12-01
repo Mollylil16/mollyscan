@@ -357,7 +357,7 @@ describe.sequential("Recette MollyScan", () => {
       { name: "Invité spécial", count: 2 },
     ]);
     const pdf = await http(`/api/print/${s.printToken}/pdf?layout=a4&part=1`);
-    expect(pdf.status).toBe(200);
+    expect(pdf.status, new TextDecoder().decode(pdf.raw.slice(0, 300))).toBe(200);
     expect(await pageCount(pdf.raw)).toBe(5);
     expect((await http<PrintTokenInfo>(`/api/print/${s.printToken}`)).body.downloadsLeft).toBe(4);
     // une partie inexistante n'est pas décomptée
@@ -710,7 +710,8 @@ describe.sequential("Recette MollyScan", () => {
     const salesCsv = await http<string>(`/api/events/${s.eventA}/sales.csv`, { cookie });
     expect(salesCsv.status).toBe(200);
     expect(salesCsv.headers.get("content-disposition")).toMatch(/attachment; filename="ventes-.*\.csv"/);
-    expect(salesCsv.body.startsWith("﻿")).toBe(true);
+    // TextDecoder retire le BOM : on vérifie les octets bruts (EF BB BF)
+    expect(Array.from(salesCsv.raw.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
     const saleLines = salesCsv.body.replace(/^﻿/, "").trim().split(/\r?\n/);
     expect(saleLines).toHaveLength(3);
     expect(saleLines[0].split(";")).toContain("Réf. Wave");
