@@ -299,7 +299,7 @@ function Recap({
     <div className="flex flex-col gap-4">
       <section className="flex gap-4 rounded-3xl border border-line bg-surface p-4">
         {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
-        <img src={poster.backgroundUrl} alt="" className="aspect-[9/16] w-20 shrink-0 self-start rounded-xl object-cover sm:w-24" />
+        <img src={poster.backgroundUrl} alt="" className="aspect-[16/9] w-28 shrink-0 self-start rounded-xl object-cover sm:w-36" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h2 className="font-display text-lg font-bold leading-tight">{info.name}</h2>

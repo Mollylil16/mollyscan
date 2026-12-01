@@ -179,11 +179,11 @@ export function PublishScreen({
           {[-1, 0, 1].map((i) => (
             <m.div
               key={i}
-              className="absolute left-1/2 top-0 h-52 w-[117px] -ml-[58px] overflow-hidden rounded-xl shadow-[0_20px_40px_-12px_rgb(0_0_0/0.7)] ring-1 ring-white/10"
+              className="absolute left-1/2 top-10 h-[124px] w-[220px] -ml-[110px] overflow-hidden rounded-xl shadow-[0_20px_40px_-12px_rgb(0_0_0/0.7)] ring-1 ring-white/10"
               initial={{ rotate: 0, x: 0, y: 20, opacity: 0 }}
               animate={{
                 rotate: done ? i * 12 : i * 4,
-                x: done ? i * 70 : i * 10,
+                x: done ? i * 90 : i * 10,
                 y: done ? Math.abs(i) * 14 : 0,
                 opacity: 1,
               }}
@@ -192,8 +192,10 @@ export function PublishScreen({
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
               <img src={backgroundUrl} alt="" className="size-full object-cover" />
-              <div className="absolute inset-x-[4.4%] bottom-[2.5%] top-[67%] rounded-md bg-white">
-                <div className="absolute left-[8%] top-[10%] aspect-square w-[42%] rounded-sm bg-[repeating-linear-gradient(90deg,#0B0B12_0_3px,transparent_3px_5px),repeating-linear-gradient(0deg,#0B0B12_0_3px,transparent_3px_6px)] opacity-80" />
+              <div className="absolute inset-y-0 left-[75%] right-0 border-l border-dashed border-white/50 bg-black/45">
+                <div className="absolute left-[14%] top-[28%] aspect-square w-[72%] rounded-sm bg-white p-[6%]">
+                  <div className="size-full bg-[repeating-linear-gradient(90deg,#0B0B12_0_3px,transparent_3px_5px),repeating-linear-gradient(0deg,#0B0B12_0_3px,transparent_3px_6px)] opacity-80" />
+                </div>
               </div>
             </m.div>
           ))}

@@ -326,7 +326,7 @@ describe.sequential("Recette MollyScan", () => {
     expect(a4.status).toBe(200);
     expect(a4.headers.get("content-type")).toBe("application/pdf");
     expect(new TextDecoder().decode(a4.raw.slice(0, 5))).toBe("%PDF-");
-    expect(await pageCount(a4.raw)).toBe(5);
+    expect(await pageCount(a4.raw)).toBe(4); // A4 : 3 tickets paysage par page
 
     const single = await http(`/api/events/${s.eventA}/tickets.pdf?layout=single&part=1`, { cookie });
     expect(single.status).toBe(200);
@@ -358,7 +358,7 @@ describe.sequential("Recette MollyScan", () => {
     ]);
     const pdf = await http(`/api/print/${s.printToken}/pdf?layout=a4&part=1`);
     expect(pdf.status, new TextDecoder().decode(pdf.raw.slice(0, 300))).toBe(200);
-    expect(await pageCount(pdf.raw)).toBe(5);
+    expect(await pageCount(pdf.raw)).toBe(4);
     expect((await http<PrintTokenInfo>(`/api/print/${s.printToken}`)).body.downloadsLeft).toBe(4);
     // une partie inexistante n'est pas décomptée
     expectError(await http(`/api/print/${s.printToken}/pdf?part=9`), 404, "part_not_found");

@@ -101,16 +101,16 @@ function Downloads({ event }: { event: EventDTO }) {
               <li key={p.part} className="rounded-2xl bg-surface-2 p-3 sm:p-4">
                 <p className="font-semibold">{partLabel(p, info.parts.length === 1)}</p>
                 <p className="text-sm text-subtle">
-                  {nf.format(p.count)} tickets · A4 : {nf.format(Math.ceil(p.count / 2))} pages
+                  {nf.format(p.count)} tickets · A4 : {nf.format(Math.ceil(p.count / 3))} pages
                 </p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   <Button onClick={() => dl("a4", p.part)} loading={busy === `a4-${p.part}`} disabled={busy !== null}>
                     <FileStack className="size-5" aria-hidden />
-                    PDF A4 · 2 par page
+                    PDF A4 · 3 par page
                   </Button>
                   <Button variant="secondary" onClick={() => dl("single", p.part)} loading={busy === `single-${p.part}`} disabled={busy !== null}>
                     <StretchHorizontal className="size-5 rotate-90" aria-hidden />
-                    Unitaire 9:16
+                    Unitaire 16:9
                   </Button>
                 </div>
               </li>

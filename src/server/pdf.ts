@@ -19,13 +19,18 @@ import { formatEventDate, formatPrice, formatSerial } from "@/lib/format";
 import {
   A4_GAP_MM,
   A4_MM,
+  A4_TICKETS_PER_PAGE,
+  BG_FALLBACK,
   CODE_UNDER_QR,
   CROP_MARK_MM,
   FOOTER,
+  LANDSCAPE_MIN_RATIO,
+  MAIN,
   MM_TO_PT,
   PERFORATION,
   PRINT_TICKET_MM,
   QR,
+  QR_CARD,
   STUB,
   TEXT,
   TICKET_H,
@@ -36,7 +41,7 @@ import type { TicketKind } from "@/types/contracts";
 
 /**
  * Rendu PDF imprimeur, conforme à src/lib/ticket-layout.ts.
- * Conventions : coordonnées du gabarit en px sur 1080×1920 ; les `y` des textes sont des
+ * Conventions : coordonnées du gabarit en px sur 1920×1080 (paysage 16:9) ; les `y` des textes sont des
  * lignes de base (alphabetic), les `y` des formes sont leur bord haut.
  * Polices : Helvetica / Courier standard (encodage WinAnsi : accents français, « N° », « · »
  * pris en charge, aucun fichier de police à embarquer). Le fond est intégré une seule fois.
@@ -64,7 +69,7 @@ export interface PdfEvent {
 export interface RenderOptions {
   event: PdfEvent;
   tickets: PdfTicket[];
-  /** fond 1080×1920 PNG ou JPEG ; null → fond uni sombre */
+  /** fond 1920×1080 PNG ou JPEG (un ancien fond portrait est posé en contain) ; null → fond uni sombre */
   background: Uint8Array | null;
   layout: PdfLayout;
 }
@@ -182,64 +187,81 @@ function drawTicket(page: PDFPage, ctx: Ctx, t: PdfTicket, originMm: { x: number
   const X = (px: number) => ox + px * S;
   const Y = (px: number) => oyTop - px * S;
   const { fonts } = ctx;
+  const rect = (x: number, y: number, w: number, h: number) => toPdf(pageH, originMm, { x, y, w, h });
 
-  // Fond 9:16 (une seule image intégrée, réutilisée sur toutes les pages)
-  const full = toPdf(pageH, originMm, { x: 0, y: 0, w: TICKET_W, h: TICKET_H });
-  if (ctx.background) {
-    page.drawImage(ctx.background, { x: full.x, y: full.y, width: full.w, height: full.h });
+  // Fond : 16:9 sur tout le ticket ; ancien fond portrait posé en contain dans la zone principale
+  const full = rect(0, 0, TICKET_W, TICKET_H);
+  const bg = ctx.background;
+  if (bg && bg.width / bg.height >= LANDSCAPE_MIN_RATIO) {
+    page.drawImage(bg, { x: full.x, y: full.y, width: full.w, height: full.h });
   } else {
-    page.drawRectangle({ x: full.x, y: full.y, width: full.w, height: full.h, color: color("#14141E") });
-  }
-
-  // Talon blanc arrondi
-  page.drawSvgPath(roundedRectPath(STUB.x, STUB.y, STUB.w, STUB.h, STUB.radius), {
-    x: ox,
-    y: oyTop,
-    scale: S,
-    color: color(STUB.fill),
-  });
-
-  // Perforation décorative le long du bord haut du talon
-  const perfY = PERFORATION.y + 3;
-  page.drawSvgPath(`M${STUB.x + STUB.radius} ${perfY}H${STUB.x + STUB.w - STUB.radius}`, {
-    x: ox,
-    y: oyTop,
-    scale: S,
-    borderColor: color("#C9C9D4"),
-    borderWidth: 4,
-    borderDashArray: [PERFORATION.dash, PERFORATION.gap],
-  });
-
-  // QR vectoriel (zone de silence incluse dans QR.size)
-  const qr = QRCode.create(t.qrPayload, { errorCorrectionLevel: QR.errorCorrection });
-  const n = qr.modules.size;
-  const mod = QR.size / (n + 2 * QR.margin);
-  const ops = [pushGraphicsState(), setFillingRgbColor(11 / 255, 11 / 255, 18 / 255)];
-  const data = qr.modules.data;
-  for (let r = 0; r < n; r++) {
-    let c = 0;
-    while (c < n) {
-      if (!data[r * n + c]) {
-        c++;
-        continue;
-      }
-      const start = c;
-      while (c < n && data[r * n + c]) c++;
-      const xPx = QR.x + (QR.margin + start) * mod;
-      const yPx = QR.y + (QR.margin + r) * mod;
-      // léger recouvrement vertical : évite les filets blancs entre rangées à l'impression
-      ops.push(rectangle(X(xPx), Y(yPx + mod) - 0.02, (c - start) * mod * S, mod * S + 0.04));
+    page.drawRectangle({ x: full.x, y: full.y, width: full.w, height: full.h, color: color(BG_FALLBACK) });
+    if (bg) {
+      const sc = Math.min(MAIN.w / bg.width, MAIN.h / bg.height);
+      const w = bg.width * sc;
+      const h = bg.height * sc;
+      const r = rect(MAIN.x + (MAIN.w - w) / 2, MAIN.y + (MAIN.h - h) / 2, w, h);
+      page.drawImage(bg, { x: r.x, y: r.y, width: r.w, height: r.h });
     }
   }
-  ops.push(fill(), popGraphicsState());
-  page.pushOperators(...ops);
 
-  // Code lisible sous le QR (espacement des lettres)
+  // Talon assombri (contraste des textes blancs)
+  const stub = rect(STUB.x, STUB.y, STUB.w, STUB.h);
+  page.drawRectangle({ x: stub.x, y: stub.y, width: stub.w, height: stub.h, color: color(STUB.shade), opacity: STUB.shadeOpacity });
+
+  // Perforation verticale + encoches (blanc papier : elles se découpent visuellement)
+  const nr = PERFORATION.notchRadius;
+  page.drawSvgPath(`M${PERFORATION.x} ${nr + 14}V${TICKET_H - nr - 14}`, {
+    x: ox,
+    y: oyTop,
+    scale: S,
+    borderColor: color(PERFORATION.color),
+    borderOpacity: PERFORATION.opacity,
+    borderWidth: PERFORATION.width,
+    borderDashArray: [PERFORATION.dash, PERFORATION.gap],
+  });
+  for (const cy of [0, TICKET_H]) {
+    page.drawCircle({ x: X(PERFORATION.x), y: Y(cy), size: nr * S, color: rgb(1, 1, 1) });
+  }
+
+  // Carte blanche + QR vectoriel
+  page.drawSvgPath(roundedRectPath(QR_CARD.x, QR_CARD.y, QR_CARD.size, QR_CARD.size, QR_CARD.radius), {
+    x: ox,
+    y: oyTop,
+    scale: S,
+    color: color(QR_CARD.fill),
+  });
+  if (t.qrPayload) {
+    const qr = QRCode.create(t.qrPayload, { errorCorrectionLevel: QR.errorCorrection });
+    const n = qr.modules.size;
+    const mod = QR.size / (n + 2 * QR.margin);
+    const ops = [pushGraphicsState(), setFillingRgbColor(11 / 255, 11 / 255, 18 / 255)];
+    const data = qr.modules.data;
+    for (let r = 0; r < n; r++) {
+      let c = 0;
+      while (c < n) {
+        if (!data[r * n + c]) {
+          c++;
+          continue;
+        }
+        const start = c;
+        while (c < n && data[r * n + c]) c++;
+        const xPx = QR.x + (QR.margin + start) * mod;
+        const yPx = QR.y + (QR.margin + r) * mod;
+        // léger recouvrement vertical : évite les filets blancs entre rangées à l'impression
+        ops.push(rectangle(X(xPx), Y(yPx + mod) - 0.02, (c - start) * mod * S, mod * S + 0.04));
+      }
+    }
+    ops.push(fill(), popGraphicsState());
+    page.pushOperators(...ops);
+  }
+
+  // Code lisible sous le QR (centré sur la carte, espacement des lettres)
   const codeText = toWinAnsi(t.code, fonts.charset);
   const codeW = widthPx(fonts.mono, codeText, CODE_UNDER_QR.size) + CODE_UNDER_QR.letterSpacing * (codeText.length - 1);
   page.pushOperators(pushGraphicsState(), setCharacterSpacing(CODE_UNDER_QR.letterSpacing * S));
   page.drawText(codeText, {
-    x: X(QR.x + QR.size / 2 - codeW / 2),
+    x: X(QR_CARD.x + QR_CARD.size / 2 - codeW / 2),
     y: Y(CODE_UNDER_QR.y),
     size: CODE_UNDER_QR.size * S,
     font: fonts.mono,
@@ -266,6 +288,7 @@ function drawTicket(page: PDFPage, ctx: Ctx, t: PdfTicket, originMm: { x: number
       size: TEXT.meta.size * S,
       font: fonts.regular,
       color: color(TEXT.meta.color),
+      opacity: TEXT.meta.opacity,
     });
   });
 
@@ -273,12 +296,7 @@ function drawTicket(page: PDFPage, ctx: Ctx, t: PdfTicket, originMm: { x: number
   const b = TEXT.badge;
   const label = ellipsize(fonts.bold, toWinAnsi(t.typeName, fonts.charset) || "Ticket", b.size, TEXT.maxW - 2 * b.padX);
   const badgeW = widthPx(fonts.bold, label, b.size) + 2 * b.padX;
-  page.drawSvgPath(roundedRectPath(TEXT.x, b.y, badgeW, b.h, b.radius), {
-    x: ox,
-    y: oyTop,
-    scale: S,
-    color: color(t.color),
-  });
+  page.drawSvgPath(roundedRectPath(TEXT.x, b.y, badgeW, b.h, b.radius), { x: ox, y: oyTop, scale: S, color: color(t.color) });
   page.drawText(label, {
     x: X(TEXT.x + b.padX),
     y: Y(b.y + b.h / 2 + b.size * 0.35),
@@ -299,24 +317,24 @@ function drawTicket(page: PDFPage, ctx: Ctx, t: PdfTicket, originMm: { x: number
     color: color(TEXT.price.color),
   });
 
-  // N° de série · code
-  page.drawText(toWinAnsi(`${formatSerial(t.serial)} · ${t.code}`, fonts.charset), {
+  // N° de série
+  page.drawText(toWinAnsi(formatSerial(t.serial), fonts.charset), {
     x: X(TEXT.x),
     y: Y(TEXT.serial.y),
     size: TEXT.serial.size * S,
     font: fonts.mono,
     color: color(TEXT.serial.color),
+    opacity: TEXT.serial.opacity,
   });
 
-  // Mention de pied, centrée sur le talon
-  const footer = toWinAnsi(FOOTER.text, fonts.charset);
-  const footerW = widthPx(fonts.regular, footer, FOOTER.size);
-  page.drawText(footer, {
-    x: X(STUB.x + STUB.w / 2 - footerW / 2),
+  // Mention discrète
+  page.drawText(toWinAnsi(FOOTER.text, fonts.charset), {
+    x: X(TEXT.x),
     y: Y(FOOTER.y),
     size: FOOTER.size * S,
     font: fonts.regular,
     color: color(FOOTER.color),
+    opacity: FOOTER.opacity,
   });
 }
 
@@ -395,14 +413,15 @@ export async function renderTicketsPdf(opts: RenderOptions): Promise<Uint8Array>
       drawTicket(page, ctx, t, { x: 0, y: 0 });
     }
   } else {
-    const perPage = 2;
-    const totalW = perPage * PRINT_TICKET_MM.w + (perPage - 1) * A4_GAP_MM;
-    const x0 = (A4_MM.w - totalW) / 2;
-    const y0 = (A4_MM.h - PRINT_TICKET_MM.h) / 2;
+    // A4 portrait : 3 tickets paysage empilés, centrés, traits de coupe
+    const perPage = A4_TICKETS_PER_PAGE;
+    const totalH = perPage * PRINT_TICKET_MM.h + (perPage - 1) * A4_GAP_MM;
+    const x0 = (A4_MM.w - PRINT_TICKET_MM.w) / 2;
+    const y0 = (A4_MM.h - totalH) / 2;
     for (let i = 0; i < opts.tickets.length; i += perPage) {
       const page = doc.addPage([A4_MM.w * MM_TO_PT, A4_MM.h * MM_TO_PT]);
       opts.tickets.slice(i, i + perPage).forEach((t, j) => {
-        const origin = { x: x0 + j * (PRINT_TICKET_MM.w + A4_GAP_MM), y: y0 };
+        const origin = { x: x0, y: y0 + j * (PRINT_TICKET_MM.h + A4_GAP_MM) };
         drawTicket(page, ctx, t, origin);
         drawCropMarks(page, origin);
       });

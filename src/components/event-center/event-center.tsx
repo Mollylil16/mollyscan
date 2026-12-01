@@ -13,6 +13,7 @@ import { PrintPanel } from "./print-panel";
 import { ScannersPanel } from "./scanners-panel";
 import { HistoryPanel } from "./history-panel";
 import { FinalizeDraft } from "./finalize-draft";
+import { ReplacePoster } from "./replace-poster";
 
 type Tab = "live" | "print" | "scanners" | "history";
 const TABS: { id: Tab; label: string; icon: typeof Radio }[] = [
@@ -27,7 +28,7 @@ export function EventCenterSkeleton() {
     <div aria-busy>
       <Skeleton className="h-5 w-32" />
       <div className="mt-6 flex gap-4">
-        <Skeleton className="aspect-[9/16] w-20 rounded-2xl" />
+        <Skeleton className="aspect-[16/9] w-28 rounded-2xl sm:w-40" />
         <div className="flex-1 space-y-3">
           <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
@@ -64,7 +65,7 @@ export function EventCenter({ params }: { params: Promise<{ id: string }> }) {
       <header className="mt-3 flex items-start gap-4">
         {(ev.ticketBgUrl || ev.posterUrl) && (
           // eslint-disable-next-line @next/next/no-img-element -- URL signée Supabase de courte durée
-          <img src={(ev.ticketBgUrl ?? ev.posterUrl)!} alt="" className="aspect-[9/16] w-16 shrink-0 rounded-xl object-cover shadow-lg sm:w-20" />
+          <img src={(ev.ticketBgUrl ?? ev.posterUrl)!} alt="" className="aspect-[16/9] w-28 shrink-0 rounded-xl object-cover shadow-lg sm:w-40" />
         )}
         <div className="min-w-0 flex-1">
           {ev.status === "draft" ? <Badge tone="warn">Brouillon</Badge> : <Badge tone="ok">Tickets générés</Badge>}
@@ -77,6 +78,11 @@ export function EventCenter({ params }: { params: Promise<{ id: string }> }) {
               <MapPin className="size-4 shrink-0" aria-hidden /> <span className="truncate">{ev.venue}</span>
             </span>
           </p>
+          {ev.status === "published" && (
+            <div className="mt-3">
+              <ReplacePoster event={ev} onDone={() => void reload(true)} />
+            </div>
+          )}
         </div>
       </header>
 

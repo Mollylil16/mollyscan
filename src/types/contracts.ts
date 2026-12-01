@@ -135,7 +135,7 @@ export type UpdateEventInput = Partial<CreateEventInput>;
 // Le frontend a déjà uploadé les fichiers dans le bucket "posters" sous `${userId}/${eventId}/...`
 export interface AttachPosterInput {
   posterPath: string;
-  ticketBgPath: string; // PNG/JPEG 1080x1920 composé côté client
+  ticketBgPath: string; // PNG/JPEG 1920x1080 (16:9) composé côté client
 }
 
 // POST /api/events/:id/generate -> { event: EventDTO; generated: number }

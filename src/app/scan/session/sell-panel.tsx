@@ -35,7 +35,7 @@ function SoldTicketPreview({ code, bgUrl }: { code: string; bgUrl: string | null
     };
   }, [code, bgUrl]);
 
-  if (!ticket) return <div className="skeleton aspect-[9/16] w-full rounded-[22px]" aria-hidden />;
+  if (!ticket) return <div className="skeleton aspect-[16/9] w-full rounded-2xl" aria-hidden />;
   return (
     <TicketCanvas
       bg={bg}
@@ -143,7 +143,7 @@ export function SellPanel({
           <WhatsAppIcon className="size-6" />
           Envoyer sur WhatsApp
         </ButtonLink>
-        <div className="mx-auto mt-6 w-full max-w-[260px]">
+        <div className="mt-6 w-full">
           <SoldTicketPreview code={sold.ticket.code} bgUrl={session.event.ticketBgUrl} />
         </div>
         <div className="mt-6 grid grid-cols-2 gap-3">

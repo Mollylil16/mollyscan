@@ -122,7 +122,7 @@ export function PrintView({ params }: { params: Promise<{ token: string }> }) {
                       {data.parts.length === 1 ? "Tous les tickets" : `Partie ${p.part}`} — N° {nf.format(p.fromSerial)} à {nf.format(p.toSerial)}
                     </p>
                     <p className="text-sm text-subtle">
-                      {nf.format(p.count)} tickets · A4 : {nf.format(Math.ceil(p.count / 2))} pages
+                      {nf.format(p.count)} tickets · A4 : {nf.format(Math.ceil(p.count / 3))} pages
                     </p>
                     <div className="mt-3 grid gap-2 sm:grid-cols-2">
                       <Button size="lg" onClick={() => dl("a4", p.part)} loading={busy === `a4-${p.part}`} disabled={busy !== null || data.downloadsLeft <= 0}>
@@ -131,7 +131,7 @@ export function PrintView({ params }: { params: Promise<{ token: string }> }) {
                       </Button>
                       <Button size="lg" variant="secondary" onClick={() => dl("single", p.part)} loading={busy === `single-${p.part}`} disabled={busy !== null || data.downloadsLeft <= 0}>
                         <StretchHorizontal className="size-5 rotate-90" aria-hidden />
-                        Unitaire 9:16 (90 × 160 mm)
+                        Unitaire 16:9 (160 × 90 mm)
                       </Button>
                     </div>
                   </li>

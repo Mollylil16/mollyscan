@@ -36,13 +36,13 @@ const STEPS = [
     n: "01",
     icon: ImagePlus,
     title: "Créer",
-    body: "Importez votre affiche, même carrée. Ajoutez vos catégories : tarif unique, plusieurs tarifs (Standard, VIP…) et invités spéciaux. MollyScan compose un ticket vertical pour chacune.",
+    body: "Importez votre affiche, même carrée : elle devient un ticket de concert en paysage. Ajoutez vos catégories : tarif unique, plusieurs tarifs (Standard, VIP…) et invités spéciaux. Un talon détachable porte le QR de chaque ticket.",
   },
   {
     n: "02",
     icon: Printer,
     title: "Imprimer",
-    body: "Un PDF A4 prêt pour l'imprimeur : 2 tickets par page avec traits de coupe. Ou envoyez-lui un lien sécurisé, sans qu'il ait besoin de compte.",
+    body: "Un PDF A4 prêt pour l'imprimeur : 3 tickets par page avec traits de coupe. Ou envoyez-lui un lien sécurisé, sans qu'il ait besoin de compte.",
   },
   {
     n: "03",
@@ -82,8 +82,8 @@ export default function Home() {
 
       <main className="relative z-10 flex-1">
         {/* HERO */}
-        <section className="mx-auto grid w-full max-w-6xl items-center gap-12 px-4 pb-20 pt-8 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pt-16">
-          <div>
+        <section className="mx-auto flex w-full max-w-6xl flex-col items-center gap-12 px-4 pb-20 pt-8 text-center sm:px-6 lg:pt-14">
+          <div className="flex max-w-3xl flex-col items-center">
             <p className="inline-flex items-center gap-2 rounded-full border border-line-strong bg-surface/70 px-3 py-1.5 text-[13px] font-medium text-muted">
               <span className="size-1.5 rounded-full bg-signature" aria-hidden />
               Billetterie QR pour l&apos;Afrique de l&apos;Ouest
@@ -91,11 +91,11 @@ export default function Home() {
             <h1 className="mt-6 font-display text-[40px] font-extrabold leading-[1.02] tracking-tight sm:text-6xl lg:text-[68px]">
               Votre affiche devient un ticket <span className="text-signature">infalsifiable</span>.
             </h1>
-            <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted">
+            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted">
               Importez votre affiche : MollyScan crée des tickets QR uniques, prêts à imprimer. Le jour J, vos équipes
               contrôlent l&apos;entrée avec un simple téléphone, et revendent sur place.
             </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-8 flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row">
               <ButtonLink href="/inscription" size="lg" variant="glow">
                 Créer mon événement
                 <ArrowRight className="size-5" aria-hidden />

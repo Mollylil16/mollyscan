@@ -2,7 +2,9 @@
 
 import { use, useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
-import { Ban, Download, OctagonX, Share2, SunMedium } from "lucide-react";
+import { Ban, Download, OctagonX, QrCode, Share2, SunMedium } from "lucide-react";
+import QRCode from "qrcode";
+import { Dialog } from "@/components/ui/dialog";
 import type { PublicTicketDTO } from "@/types/contracts";
 import { useApi } from "@/lib/client/hooks";
 import { loadRemoteImage, ticketToPngBlob } from "@/lib/client/ticket-canvas";
@@ -24,7 +26,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <header className="relative z-10 flex justify-center px-4 py-3">
         <Logo href="/" />
       </header>
-      <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-12">{children}</main>
+      <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 pb-12">{children}</main>
     </div>
   );
 }
@@ -32,7 +34,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 export function TicketViewSkeleton() {
   return (
     <Shell>
-      <div className="skeleton mx-auto mt-4 aspect-[9/16] w-full max-w-[360px] rounded-[22px]" aria-hidden />
+      <div className="skeleton mx-auto mt-4 aspect-[16/9] w-full rounded-2xl" aria-hidden />
     </Shell>
   );
 }
@@ -53,6 +55,7 @@ export function TicketView({ params }: { params: Promise<{ code: string }> }) {
   const { data: t, error, loading, reload } = useApi<PublicTicketDTO>(`/api/tickets/${encodeURIComponent(code)}`);
   const [bg, setBg] = useState<Bg | undefined>(undefined);
   const [ready, setReady] = useState(false);
+  const [bigQr, setBigQr] = useState(false);
   const canvasRef = useRef<TicketCanvasHandle>(null);
   const bgUrl = t?.event.ticketBgUrl ?? null;
   const hasTicket = !!t;
@@ -132,8 +135,8 @@ export function TicketView({ params }: { params: Promise<{ code: string }> }) {
         </div>
       )}
 
-      <m.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} className="relative mx-auto w-full max-w-[360px]">
-        <div aria-hidden className="absolute -inset-10 opacity-50" style={{ background: `radial-gradient(closest-side, ${t.color}, transparent)` }} />
+      <m.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} className="relative mx-auto w-full">
+        <div aria-hidden className="absolute inset-x-0 -inset-y-10 opacity-50" style={{ background: `radial-gradient(closest-side, ${t.color}, transparent)` }} />
         <TicketCanvas
           ref={canvasRef}
           bg={bg}
@@ -154,9 +157,29 @@ export function TicketView({ params }: { params: Promise<{ code: string }> }) {
         />
       </m.div>
 
+      {t.status === "valid" && t.qrPayload && (
+        <div className="mx-auto mt-5 w-full max-w-md">
+          <Button size="xl" block variant="glow" onClick={() => setBigQr(true)}>
+            <QrCode className="size-6" aria-hidden />
+            Afficher le QR en grand
+          </Button>
+        </div>
+      )}
+      <Dialog open={bigQr} onClose={() => setBigQr(false)} title={`${t.typeName} · ${t.event.name}`} description="Présentez cet écran au contrôleur, luminosité au maximum.">
+        <canvas
+          ref={(c) => {
+            if (c && t.qrPayload) void QRCode.toCanvas(c, t.qrPayload, { errorCorrectionLevel: "Q", margin: 3, width: 720, color: { dark: "#0B0B12", light: "#FFFFFF" } });
+          }}
+          role="img"
+          aria-label={`QR code du ticket ${t.code}`}
+          className="aspect-square w-full rounded-2xl bg-white"
+        />
+        <p className="mt-3 text-center font-mono text-2xl font-bold tracking-[0.2em]">{t.code}</p>
+      </Dialog>
+
       {t.buyerName && <p className="mt-5 text-center text-muted">Au nom de <strong className="text-fg">{t.buyerName}</strong></p>}
 
-      <div className="mt-6 grid grid-cols-2 gap-3">
+      <div className="mx-auto mt-6 grid w-full max-w-md grid-cols-2 gap-3">
         <Button size="lg" onClick={download} disabled={!ready}>
           <Download className="size-5" aria-hidden />
           Télécharger

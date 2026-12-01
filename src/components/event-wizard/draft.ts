@@ -26,9 +26,9 @@ export type PosterDraft = {
   file: File;
   /** affiche normalisée (JPEG, orientation appliquée) envoyée au stockage */
   poster: Blob;
-  /** fond 1080×1920 composé */
+  /** fond 1920×1080 (16:9) composé */
   background: Blob;
-  /** fond 9:16 déjà dessiné, réutilisé tel quel pour l'aperçu */
+  /** fond 16:9 déjà dessiné, réutilisé tel quel pour l'aperçu */
   bitmap: ImageBitmap | HTMLImageElement | HTMLCanvasElement;
   aspect: number;
   originalUrl: string;

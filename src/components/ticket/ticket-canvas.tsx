@@ -7,7 +7,7 @@ import { cn } from "@/components/ui/cn";
 export type TicketCanvasHandle = { canvas: HTMLCanvasElement | null };
 
 /**
- * Affiche un ticket 9:16 rendu sur canevas. Le rendu est relancé quand une option change ;
+ * Affiche un ticket 16:9 (paysage) rendu sur canevas. Le rendu est relancé quand une option change ;
  * un squelette au bon ratio occupe la place pendant le premier dessin.
  */
 export const TicketCanvas = forwardRef<
@@ -52,7 +52,7 @@ export const TicketCanvas = forwardRef<
   }, [bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale]);
 
   return (
-    <div className={cn("relative aspect-[9/16] w-full overflow-hidden rounded-[22px] bg-surface-2", className)}>
+    <div className={cn("relative aspect-[16/9] w-full overflow-hidden rounded-[14px] bg-surface-2", className)}>
       {!drawn && <div aria-hidden className="skeleton absolute inset-0" />}
       <canvas
         ref={canvasRef}

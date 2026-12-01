@@ -1,20 +1,24 @@
 "use client";
 
 /**
- * Rendu navigateur des tickets 9:16, fidèle à src/lib/ticket-layout.ts.
- *  - composeTicketBackground : affiche quelconque → fond 1080×1920 (JPEG)
+ * Rendu navigateur des tickets 16:9 (paysage), fidèle à src/lib/ticket-layout.ts.
+ *  - composeTicketBackground : affiche quelconque → fond 1920×1080 (JPEG)
  *  - renderTicket            : fond + talon + perforation + QR + textes
  */
 
 import QRCode from "qrcode";
 import {
   BG_BLUR_PX,
+  BG_FALLBACK,
   BG_OVERLAY,
   CODE_UNDER_QR,
   FOOTER,
+  LANDSCAPE_MIN_RATIO,
+  MAIN,
   PERFORATION,
   POSTER_REGION,
   QR,
+  QR_CARD,
   STUB,
   TEXT,
   TICKET_H,
@@ -219,7 +223,7 @@ function canvasToBlob(c: HTMLCanvasElement, type: string, quality?: number): Pro
 }
 
 /**
- * Compose le fond 9:16 du ticket : affiche floutée en « cover » + voile, puis l'affiche
+ * Compose le fond 16:9 du ticket : affiche floutée en « cover » + voile, puis l'affiche
  * entière en « contain » dans POSTER_REGION, coins arrondis et ombre portée.
  */
 export async function composeTicketBackground(file: File | Blob): Promise<Blob> {
@@ -233,7 +237,7 @@ export async function composeTicketBackground(file: File | Blob): Promise<Blob> 
   }
 }
 
-/** Compose le fond 9:16 depuis une image déjà décodée. Renvoie aussi le canevas, réutilisable pour l'aperçu. */
+/** Compose le fond 16:9 depuis une image déjà décodée. Renvoie aussi le canevas, réutilisable pour l'aperçu. */
 export async function composeTicketBackgroundFrom(img: Drawable): Promise<{ blob: Blob; canvas: HTMLCanvasElement }> {
   const canvas = document.createElement("canvas");
   canvas.width = TICKET_W;
@@ -411,7 +415,7 @@ export function readableOn(hex: string): "#0B0B12" | "#FFFFFF" {
 // ---------------------------------------------------------------- rendu
 
 export type RenderTicketOptions = {
-  /** fond 9:16 composé (ou null : fond de démonstration) */
+  /** fond 16:9 composé (ou null : fond de démonstration) */
   bg: Drawable | null;
   eventName: string;
   /** date ISO */
@@ -441,26 +445,53 @@ function drawFallbackBg(ctx: CanvasRenderingContext2D) {
   ctx.fillRect(0, 0, TICKET_W, TICKET_H);
 }
 
+/**
+ * Fond du ticket. Un fond 16:9 couvre tout le ticket ; un ANCIEN fond portrait (1080×1920)
+ * est posé entier en « contain » dans la zone principale, sur fond sombre, sans déformation.
+ */
+function drawBackground(ctx: CanvasRenderingContext2D, bg: Drawable | null) {
+  if (!bg) return drawFallbackBg(ctx);
+  const { w, h } = sizeOf(bg);
+  if (w / h >= LANDSCAPE_MIN_RATIO) {
+    ctx.drawImage(bg, 0, 0, TICKET_W, TICKET_H);
+    return;
+  }
+  ctx.fillStyle = BG_FALLBACK;
+  ctx.fillRect(0, 0, TICKET_W, TICKET_H);
+  const r = containRect(w, h, MAIN);
+  ctx.drawImage(bg, r.x, r.y, r.w, r.h);
+}
+
+function withAlpha(ctx: CanvasRenderingContext2D, alpha: number, fn: () => void) {
+  const prev = ctx.globalAlpha;
+  ctx.globalAlpha = alpha;
+  fn();
+  ctx.globalAlpha = prev;
+}
+
 function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
+  // carte blanche arrondie : zone de silence généreuse, lisible de nuit
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 8;
+  ctx.beginPath();
+  roundRectPath(ctx, QR_CARD.x, QR_CARD.y, QR_CARD.size, QR_CARD.size, QR_CARD.radius);
+  ctx.fillStyle = QR_CARD.fill;
+  ctx.fill();
+  ctx.restore();
   if (!payload.trim()) {
     // ticket utilisé / annulé : le serveur ne fournit plus de QR, on n'en dessine aucun
-    ctx.fillStyle = "#EFEFF4";
-    ctx.beginPath();
-    roundRectPath(ctx, QR.x, QR.y, QR.size, QR.size, 24);
-    ctx.fill();
     ctx.fillStyle = "#6B6B7B";
-    ctx.font = `700 34px ${fonts.sans}`;
+    ctx.font = `700 30px ${fonts.sans}`;
     ctx.textAlign = "center";
-    ctx.fillText("QR désactivé", QR.x + QR.size / 2, QR.y + QR.size / 2 + 12);
+    ctx.fillText("QR désactivé", QR.x + QR.size / 2, QR.y + QR.size / 2 + 10);
     ctx.textAlign = "left";
     return;
   }
   const qr = QRCode.create(payload, { errorCorrectionLevel: QR.errorCorrection });
   const count = qr.modules.size;
-  const total = count + QR.margin * 2;
-  const cell = QR.size / total;
-  ctx.fillStyle = "#FFFFFF";
-  ctx.fillRect(QR.x, QR.y, QR.size, QR.size);
+  const cell = QR.size / (count + QR.margin * 2);
   // un seul chemin → aucun liseré entre modules voisins
   const p = new Path2D();
   for (let r = 0; r < count; r++) {
@@ -478,28 +509,31 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
   ctx.fill(p);
 }
 
+/** Talon assombri + perforation verticale + encoches découpées (transparentes) en haut et en bas. */
 function drawStub(ctx: CanvasRenderingContext2D) {
-  const { x, y, w, h, radius, fill } = STUB;
+  withAlpha(ctx, STUB.shadeOpacity, () => {
+    ctx.fillStyle = STUB.shade;
+    ctx.fillRect(STUB.x, STUB.y, STUB.w, STUB.h);
+  });
+  const nr = PERFORATION.notchRadius;
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.35)";
-  ctx.shadowBlur = 40;
-  ctx.shadowOffsetY = 10;
-  ctx.beginPath();
-  roundRectPath(ctx, x, y, w, h, radius);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.restore();
-
-  // perforation décorative le long du bord haut du talon (identique au PDF serveur)
-  ctx.save();
-  ctx.strokeStyle = "#C9C9D4";
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = PERFORATION.color;
+  ctx.globalAlpha = PERFORATION.opacity;
+  ctx.lineWidth = PERFORATION.width;
+  ctx.lineCap = "round";
   ctx.setLineDash([PERFORATION.dash, PERFORATION.gap]);
   ctx.beginPath();
-  const py = PERFORATION.y + 3;
-  ctx.moveTo(x + radius, py);
-  ctx.lineTo(x + w - radius, py);
+  ctx.moveTo(PERFORATION.x, nr + 14);
+  ctx.lineTo(PERFORATION.x, TICKET_H - nr - 14);
   ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  ctx.arc(PERFORATION.x, 0, nr, 0, Math.PI * 2);
+  ctx.moveTo(PERFORATION.x + nr, TICKET_H);
+  ctx.arc(PERFORATION.x, TICKET_H, nr, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -510,8 +544,8 @@ function drawStamp(ctx: CanvasRenderingContext2D, status: TicketStatus, fonts: F
   ctx.save();
   ctx.fillStyle = "rgba(11,11,18,0.35)";
   ctx.fillRect(0, 0, TICKET_W, TICKET_H);
-  ctx.translate(TICKET_W / 2, 760);
-  ctx.rotate(-0.22);
+  ctx.translate(MAIN.w / 2, TICKET_H / 2);
+  ctx.rotate(-0.18);
   ctx.font = `800 150px ${fonts.display}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -528,7 +562,7 @@ function drawStamp(ctx: CanvasRenderingContext2D, status: TicketStatus, fonts: F
   ctx.restore();
 }
 
-/** Dessine un ticket complet sur `canvas` (redimensionné à 1080×1920 × scale). */
+/** Dessine un ticket complet sur `canvas` (redimensionné à 1920×1080 × scale). */
 export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOptions): Promise<void> {
   const fonts = await ensureFonts();
   const scale = o.scale ?? 1;
@@ -537,27 +571,24 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
   const ctx = canvas.getContext("2d")!;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.imageSmoothingQuality = "high";
-  // Convention partagée avec src/server/pdf.ts : les `y` des textes sont des lignes de base,
-  // les `y` des formes sont leur bord haut.
+  // Convention partagée avec src/server/pdf.ts : `y` des textes = lignes de base, `y` des formes = bord haut.
   ctx.textBaseline = "alphabetic";
 
-  // 1. fond
-  if (o.bg) ctx.drawImage(o.bg, 0, 0, TICKET_W, TICKET_H);
-  else drawFallbackBg(ctx);
-
-  // 2. talon + perforation
+  drawBackground(ctx, o.bg);
   drawStub(ctx);
-
-  // 3. QR + code lisible
   drawQr(ctx, o.qrPayload ?? "", fonts);
+
+  // code lisible sous le QR
   ctx.fillStyle = CODE_UNDER_QR.color;
   ctx.font = `${CODE_UNDER_QR.weight} ${CODE_UNDER_QR.size}px ${fonts.mono}`;
-  drawSpacedText(ctx, o.code, QR.x + QR.size / 2, CODE_UNDER_QR.y, CODE_UNDER_QR.letterSpacing);
+  drawSpacedText(ctx, o.code, QR_CARD.x + QR_CARD.size / 2, CODE_UNDER_QR.y, CODE_UNDER_QR.letterSpacing);
 
-  // 4. textes
   const tx = TEXT.x;
   const maxW = TEXT.maxW;
   ctx.textAlign = "left";
+  // léger halo sombre sous les textes blancs (contraste garanti sur n'importe quelle affiche)
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 8;
 
   const en = TEXT.eventName;
   ctx.font = `${en.weight} ${en.size}px ${fonts.display}`;
@@ -566,11 +597,15 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
 
   const meta = TEXT.meta;
   ctx.font = `${meta.weight} ${meta.size}px ${fonts.sans}`;
-  ctx.fillStyle = meta.color;
   const d = new Date(o.startsAt);
   const dateLine = Number.isNaN(d.getTime()) ? "" : formatEventDate(o.startsAt);
-  ctx.fillText(ellipsize(ctx, dateLine, maxW), tx, meta.y);
-  ctx.fillText(ellipsize(ctx, o.venue, maxW), tx, meta.y + meta.lineHeight);
+  withAlpha(ctx, meta.opacity, () => {
+    ctx.fillStyle = meta.color;
+    ctx.fillText(ellipsize(ctx, dateLine, maxW), tx, meta.y);
+    ctx.fillText(ellipsize(ctx, o.venue, maxW), tx, meta.y + meta.lineHeight);
+  });
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = "transparent";
 
   const b = TEXT.badge;
   ctx.font = `${b.weight} ${b.size}px ${fonts.display}`;
@@ -580,17 +615,13 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
   roundRectPath(ctx, tx, b.y, bw, b.h, b.radius);
   ctx.fillStyle = o.color;
   ctx.fill();
-  if (readableOn(o.color) === "#0B0B12" && o.color.toUpperCase() === "#F2F2F7") {
-    ctx.strokeStyle = "#C9C9D6";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
   ctx.fillStyle = readableOn(o.color);
   ctx.fillText(badgeText, tx + b.padX, b.y + b.h / 2 + b.size * 0.35);
 
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 8;
   const pr = TEXT.price;
   const priceText = o.kind === "invite" ? "INVITÉ" : formatPrice(o.price);
-  // réduit si trop large, comme le PDF
   let priceSize: number = pr.size;
   ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
   while (priceSize > 24 && ctx.measureText(priceText).width > maxW) {
@@ -602,16 +633,19 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
 
   const se = TEXT.serial;
   ctx.font = `${se.weight} ${se.size}px ${fonts.mono}`;
-  ctx.fillStyle = se.color;
-  ctx.fillText(ellipsize(ctx, `${formatSerial(o.serial)} · ${o.code}`, maxW), tx, se.y);
+  withAlpha(ctx, se.opacity, () => {
+    ctx.fillStyle = se.color;
+    ctx.fillText(formatSerial(o.serial), tx, se.y);
+  });
 
-  // 5. pied
   ctx.font = `500 ${FOOTER.size}px ${fonts.sans}`;
-  ctx.fillStyle = FOOTER.color;
-  ctx.textAlign = "center";
-  ctx.fillText(FOOTER.text, STUB.x + STUB.w / 2, FOOTER.y);
+  withAlpha(ctx, FOOTER.opacity, () => {
+    ctx.fillStyle = FOOTER.color;
+    ctx.fillText(FOOTER.text, tx, FOOTER.y);
+  });
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = "transparent";
 
-  // 6. tampon de statut
   if (o.status && o.status !== "valid") drawStamp(ctx, o.status, fonts);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }

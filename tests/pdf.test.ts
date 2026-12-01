@@ -30,10 +30,10 @@ function makeTickets(n: number): PdfTicket[] {
 }
 
 describe("renderTicketsPdf", () => {
-  const background = makePng(1080, 1920);
+  const background = makePng(1920, 1080);
 
-  it("A4 : 2 tickets par page", async () => {
-    const bytes = await renderTicketsPdf({ event: EVENT, tickets: makeTickets(5), background, layout: "a4" });
+  it("A4 : 3 tickets paysage par page", async () => {
+    const bytes = await renderTicketsPdf({ event: EVENT, tickets: makeTickets(7), background, layout: "a4" });
     expect(Buffer.from(bytes.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(3);
@@ -42,7 +42,12 @@ describe("renderTicketsPdf", () => {
     expect(height).toBeCloseTo(A4_MM.h * MM_TO_PT, 1);
   });
 
-  it("unitaire : une page 90×160 mm par ticket", async () => {
+  it("ancien fond portrait 1080×1920 : rendu sans erreur (posé en contain)", async () => {
+    const bytes = await renderTicketsPdf({ event: EVENT, tickets: makeTickets(3), background: makePng(1080, 1920), layout: "a4" });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+
+  it("unitaire : une page 160×90 mm par ticket", async () => {
     const bytes = await renderTicketsPdf({ event: EVENT, tickets: makeTickets(3), background, layout: "single" });
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(3);
@@ -104,11 +109,11 @@ describe("texte", () => {
 });
 
 describe.runIf(process.env.BENCH === "1")("performance", () => {
-  /** Fond « photo » JPEG 1080×1920 : bruit flouté (texture d'affiche), qualité 85, comme l'assistant. */
+  /** Fond « photo » JPEG 1920×1080 : bruit flouté (texture d'affiche), qualité 85, comme l'assistant. */
   async function realisticJpeg(): Promise<Uint8Array> {
     const { default: sharp } = await import("sharp");
-    const w = 1080;
-    const h = 1920;
+    const w = 1920;
+    const h = 1080;
     const raw = Buffer.alloc(w * h * 3);
     let seed = 7;
     for (let i = 0; i < raw.length; i++) {

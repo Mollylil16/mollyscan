@@ -201,6 +201,9 @@ dialog.ms-dialog {
   max-height: calc(100dvh - 32px);
   overflow: visible;
 }
+dialog.ms-dialog:has(.ms-dialog-wide) {
+  max-width: min(calc(100vw - 32px), 760px);
+}
 dialog.ms-dialog::backdrop {
   background: rgb(5 5 10 / 0.72);
   -webkit-backdrop-filter: blur(4px);

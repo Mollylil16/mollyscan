@@ -22,7 +22,7 @@ function EventCard({ ev, index }: { ev: EventListItem; index: number }) {
         href={`/evenements/${ev.id}`}
         className="group flex h-full gap-4 rounded-3xl border border-line bg-surface p-3 pr-4 transition-colors hover:border-line-strong hover:bg-surface-2 sm:flex-col sm:p-4"
       >
-        <div className="relative aspect-[9/16] w-24 shrink-0 overflow-hidden rounded-2xl bg-surface-3 sm:aspect-[4/3] sm:w-full">
+        <div className="relative aspect-[16/9] w-32 shrink-0 self-start overflow-hidden rounded-2xl bg-surface-3 sm:w-full">
           {ev.ticketBgUrl || ev.posterUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- URL signée Supabase de courte durée
             <img
@@ -30,7 +30,7 @@ function EventCard({ ev, index }: { ev: EventListItem; index: number }) {
               alt=""
               loading="lazy"
               decoding="async"
-              className="size-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+              className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="flex size-full items-center justify-center bg-signature opacity-60">
@@ -98,7 +98,7 @@ export function Dashboard() {
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy aria-label="Chargement des événements">
             {[0, 1, 2].map((i) => (
               <li key={i} className="flex gap-4 rounded-3xl border border-line bg-surface p-3 sm:flex-col sm:p-4">
-                <Skeleton className="aspect-[9/16] w-24 rounded-2xl sm:aspect-[4/3] sm:w-full" />
+                <Skeleton className="aspect-[16/9] w-32 rounded-2xl sm:w-full" />
                 <div className="flex flex-1 flex-col gap-2 py-1">
                   <Skeleton className="h-5 w-3/4" />
                   <Skeleton className="h-4 w-1/2" />

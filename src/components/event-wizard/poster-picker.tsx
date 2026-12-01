@@ -18,7 +18,7 @@ export type PreviewType = { key: string; name: string; kind: TicketKind; price: 
 
 function aspectLabel(a: number): string {
   if (Math.abs(a - 1) < 0.04) return "carrée";
-  if (Math.abs(a - 9 / 16) < 0.03) return "déjà au format 9:16";
+  if (Math.abs(a - 16 / 9) < 0.04) return "déjà au format 16:9";
   if (a > 1) return "horizontale";
   return "verticale";
 }
@@ -139,7 +139,7 @@ export function PosterPicker({
                 <div className="skeleton absolute inset-0" />
                 <div className="absolute inset-x-2 bottom-2 h-12 rounded-md bg-white/80" />
               </div>
-              <p className="font-medium">Composition de votre ticket 9:16…</p>
+              <p className="font-medium">Composition de votre ticket 16:9…</p>
             </div>
           ) : (
             <>
@@ -173,49 +173,49 @@ export function PosterPicker({
     );
   }
 
-  const isNative916 = Math.abs(value.aspect - 9 / 16) < 0.03;
+  const isNative169 = Math.abs(value.aspect - 16 / 9) < 0.04;
 
   return (
     <div className="flex flex-col gap-8">
       {inputs}
-      {!isNative916 && (
+      {!isNative169 && (
         <section aria-labelledby="avant-apres">
           <h3 id="avant-apres" className="font-display text-base font-bold">
             Avant / après
           </h3>
           <p className="mt-1 text-sm text-muted">
             Votre affiche est {aspectLabel(value.aspect)} : nous l&apos;avons posée entière sur un fond flou de la même image, au
-            format ticket 9:16. Rien n&apos;est coupé.
+            format ticket paysage 16:9. Rien n&apos;est coupé.
           </p>
-          <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
+          <div className="mt-4 grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1.6fr] sm:gap-4">
             <figure className="flex flex-col items-center">
-              <div className="flex aspect-[9/16] w-full items-center justify-center rounded-2xl bg-surface-2 p-2">
+              <div className="flex aspect-[16/9] w-full items-center justify-center rounded-2xl bg-surface-2 p-2">
                 {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
                 <img src={value.originalUrl} alt="Votre affiche d'origine" className="max-h-full max-w-full rounded-lg object-contain shadow-lg" />
               </div>
               <figcaption className="mt-2 text-xs font-semibold uppercase tracking-wider text-subtle">Avant</figcaption>
             </figure>
-            <m.div initial={{ x: -6, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.2 }}>
-              <ArrowRight className="size-6 text-accent" aria-hidden />
+            <m.div className="flex justify-center" initial={{ x: -6, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.2 }}>
+              <ArrowRight className="size-6 rotate-90 text-accent sm:rotate-0" aria-hidden />
             </m.div>
             <figure className="flex flex-col items-center">
               <m.div
                 initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ delay: 0.3, duration: 0.4 }}
-                className="aspect-[9/16] w-full overflow-hidden rounded-2xl shadow-lg"
+                className="aspect-[16/9] w-full overflow-hidden rounded-2xl shadow-lg"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
-                <img src={value.backgroundUrl} alt="Fond du ticket au format 9:16" className="size-full object-cover" />
+                <img src={value.backgroundUrl} alt="Fond du ticket au format 16:9" className="size-full object-cover" />
               </m.div>
-              <figcaption className="mt-2 text-xs font-semibold uppercase tracking-wider text-accent">Après · 9:16</figcaption>
+              <figcaption className="mt-2 text-xs font-semibold uppercase tracking-wider text-accent">Après · 16:9</figcaption>
             </figure>
           </div>
         </section>
       )}
 
-      <section aria-labelledby="apercu" className="grid items-start gap-6 sm:grid-cols-[minmax(0,300px)_1fr]">
-        <div className="mx-auto w-full max-w-[300px]">
+      <section aria-labelledby="apercu" className="flex flex-col gap-4">
+        <div className="w-full">
           <TicketCanvas
             bg={value.bitmap}
             scale={0.5}
@@ -233,7 +233,7 @@ export function PosterPicker({
             className="shadow-[0_30px_60px_-20px_rgb(0_0_0/0.7)]"
           />
         </div>
-        <div className="order-first sm:order-none">
+        <div className="order-first">
           <h3 id="apercu" className="font-display text-base font-bold">
             Aperçu en direct
           </h3>
