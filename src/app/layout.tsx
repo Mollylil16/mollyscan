@@ -15,6 +15,8 @@ export const metadata: Metadata = {
   description:
     "Transformez votre affiche en tickets QR uniques, imprimez-les, contrôlez les entrées au téléphone et revendez sur place avec Wave ou en espèces.",
   applicationName: "MollyScan",
+  appleWebApp: { capable: true, title: "MollyScan", statusBarStyle: "black-translucent" },
+  formatDetection: { telephone: false },
   openGraph: {
     type: "website",
     locale: "fr_FR",
