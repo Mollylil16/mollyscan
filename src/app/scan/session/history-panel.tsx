@@ -44,8 +44,11 @@ export function HistoryPanel() {
               <li key={it.id} className="flex items-center gap-3 px-4 py-3">
                 <span className="size-3 shrink-0 rounded-full" style={{ background: r.color }} aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold" style={{ color: r.color }}>
+                  <p className="flex items-center gap-2 font-semibold" style={{ color: r.color }}>
                     {r.label}
+                    {it.source === "manual" && (
+                      <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-muted">manuel</span>
+                    )}
                   </p>
                   <p className="truncate text-sm text-muted">
                     {it.ticket ? `${it.ticket.typeName} · ${formatSerial(it.ticket.serial)} · ${it.ticket.code}` : "QR non reconnu"}

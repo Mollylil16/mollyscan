@@ -1,4 +1,5 @@
 import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
+import { DEFAULT_WAVE_NUMBER } from "@/lib/format";
 import type { CreateEventInput, TicketKind } from "@/types/contracts";
 
 export type InfoDraft = { name: string; venue: string; date: string; time: string; description: string };
@@ -17,6 +18,8 @@ export type TicketsDraft = {
   categories: CategoryDraft[];
   allowResale: boolean;
   resaleLimit: string;
+  /** chiffres uniquement : numéro Wave qui reçoit les paiements de la revente */
+  waveNumber: string;
 };
 
 export type PosterDraft = {
@@ -25,7 +28,8 @@ export type PosterDraft = {
   poster: Blob;
   /** fond 1080×1920 composé */
   background: Blob;
-  bitmap: ImageBitmap | HTMLImageElement;
+  /** fond 9:16 déjà dessiné, réutilisé tel quel pour l'aperçu */
+  bitmap: ImageBitmap | HTMLImageElement | HTMLCanvasElement;
   aspect: number;
   originalUrl: string;
   backgroundUrl: string;
@@ -65,6 +69,7 @@ export function initialTickets(): TicketsDraft {
     categories: [{ key: "c0", name: "Standard", kind: "paid", price: "", quantity: 100, color: DEFAULT_TYPE_COLORS[0] }],
     allowResale: false,
     resaleLimit: "",
+    waveNumber: DEFAULT_WAVE_NUMBER,
   };
 }
 
@@ -78,7 +83,7 @@ export function potentialRevenue(cats: CategoryDraft[]): number {
   return cats.reduce((s, c) => s + (c.kind === "paid" ? (parseInt(c.price || "0", 10) || 0) * c.quantity : 0), 0);
 }
 
-/** Date + heure saisies, interprétées à l'heure de Dakar (UTC+0) : ce qui est saisi est ce qui est imprimé. */
+/** Date + heure saisies, interprétées à l'heure d'Abidjan (GMT, UTC+0) : ce qui est saisi est ce qui est imprimé. */
 export function toStartsAt(info: InfoDraft): string {
   return new Date(`${info.date}T${info.time || "00:00"}:00.000Z`).toISOString();
 }
@@ -100,7 +105,7 @@ export function validateInfo(info: InfoDraft): InfoErrors {
 }
 
 export type CategoryErrors = Partial<Record<"name" | "price" | "quantity", string>>;
-export type TicketsErrors = { byKey: Record<string, CategoryErrors>; global?: string; resaleLimit?: string };
+export type TicketsErrors = { byKey: Record<string, CategoryErrors>; global?: string; resaleLimit?: string; waveNumber?: string };
 
 export function validateTickets(t: TicketsDraft): TicketsErrors {
   const byKey: Record<string, CategoryErrors> = {};
@@ -124,15 +129,18 @@ export function validateTickets(t: TicketsDraft): TicketsErrors {
   if (t.categories.length === 0) res.global = "Ajoutez au moins une catégorie de tickets.";
   else if (totalTickets(t.categories) > MAX_TOTAL) res.global = `Un événement peut compter ${MAX_TOTAL.toLocaleString("fr-FR")} tickets au maximum.`;
   if (t.allowResale && t.resaleLimit && !(parseInt(t.resaleLimit, 10) > 0)) res.resaleLimit = "Indiquez un nombre positif, ou laissez vide.";
+  if (t.allowResale && !/^\d{8,15}$/.test(t.waveNumber)) res.waveNumber = "Numéro Wave à 10 chiffres, par exemple 07 05 01 95 09.";
   return res;
 }
 
 export function hasTicketErrors(e: TicketsErrors) {
-  return !!e.global || !!e.resaleLimit || Object.keys(e.byKey).length > 0;
+  return !!e.global || !!e.resaleLimit || !!e.waveNumber || Object.keys(e.byKey).length > 0;
 }
 
-export function toCreateInput(info: InfoDraft, t: TicketsDraft): CreateEventInput {
+export function toCreateInput(info: InfoDraft, t: TicketsDraft, clientRef?: string): CreateEventInput {
   return {
+    clientRef,
+    waveNumber: t.allowResale ? t.waveNumber : null,
     name: info.name.trim(),
     venue: info.venue.trim(),
     startsAt: toStartsAt(info),

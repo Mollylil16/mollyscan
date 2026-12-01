@@ -7,7 +7,8 @@ import type { PublicTicketDTO, ScannerSessionDTO, SellInput, SellResponseDTO } f
 import { api, ApiClientError, errorMessage } from "@/lib/client/api";
 import { loadRemoteImage } from "@/lib/client/ticket-canvas";
 import { copyText } from "@/lib/client/share";
-import { formatFCFA, normalizePhone } from "@/lib/format";
+import { DEFAULT_WAVE_NUMBER, formatFCFA, formatLocalPhone, normalizePhone } from "@/lib/format";
+import { uuid } from "@/lib/client/ids";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { Segmented } from "@/components/ui/misc";
@@ -57,9 +58,12 @@ function SoldTicketPreview({ code, bgUrl }: { code: string; bgUrl: string | null
 export function SellPanel({
   session,
   onSold,
+  onExpired,
 }: {
   session: ScannerSessionDTO;
   onSold: () => void;
+  /** 401 / 403 : accès révoqué ou session expirée */
+  onExpired: () => void;
 }) {
   const toast = useToast();
   const types = session.sellableTypes;
@@ -72,6 +76,9 @@ export function SellPanel({
   const [loading, setLoading] = useState(false);
   const [sold, setSold] = useState<(SellResponseDTO & { price: number; typeName: string }) | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
+  // une clé par formulaire : tout nouvel essai (réseau coupé, double appui) renvoie la MÊME vente
+  const [idemKey, setIdemKey] = useState(() => uuid());
+  const wave = session.event.waveNumber || DEFAULT_WAVE_NUMBER;
   const formRef = useRef<HTMLFormElement>(null);
 
   const selected: Sellable | undefined = types.find((t) => t.id === typeId);
@@ -80,7 +87,7 @@ export function SellPanel({
     e.preventDefault();
     const er: typeof errors = {};
     const digits = normalizePhone(phone);
-    if (phone.replace(/\D/g, "").length < 8) er.phone = "Numéro WhatsApp de l'acheteur requis (ex. 77 123 45 67).";
+    if (phone.replace(/\D/g, "").length < 8) er.phone = "Numéro WhatsApp de l'acheteur requis (ex. 07 00 00 00 00).";
     if (method === "wave" && ref.trim().length < 3) er.ref = "Saisissez la référence de la transaction Wave.";
     if (!selected) er.form = "Choisissez une catégorie.";
     setErrors(er);
@@ -93,6 +100,7 @@ export function SellPanel({
         buyerPhone: digits,
         paymentMethod: method,
         paymentRef: method === "wave" ? ref.trim() : null,
+        idempotencyKey: idemKey,
       };
       const res = await api<SellResponseDTO>("/api/scanner/sell", { body, timeoutMs: 20000 });
       setSold({ ...res, price: selected!.price, typeName: selected!.name });
@@ -101,9 +109,10 @@ export function SellPanel({
     } catch (err) {
       let msg = errorMessage(err);
       if (err instanceof ApiClientError) {
-        if (err.status === 403) msg = "Vous n'avez pas le droit de vendre des tickets. Contactez l'organisateur.";
-        else if (err.status === 409) msg = err.message || "Plus de tickets disponibles dans cette catégorie.";
-        else if (err.isNetwork) msg = "Pas de réseau — la vente n'a PAS été enregistrée. Réessayez avant d'encaisser.";
+        if (err.status === 401 || err.status === 403) return onExpired();
+        if (err.status === 409) msg = err.message || "Plus de tickets disponibles dans cette catégorie.";
+        else if (err.isNetwork || err.status >= 500)
+          msg = "Résultat incertain : réessayez, la vente ne sera pas comptée deux fois.";
       }
       setErrors({ form: msg });
     } finally {
@@ -112,6 +121,7 @@ export function SellPanel({
   }
 
   function reset() {
+    setIdemKey(uuid());
     setSold(null);
     setName("");
     setPhone("");
@@ -159,7 +169,19 @@ export function SellPanel({
 
   return (
     <form ref={formRef} onSubmit={submit} className="mx-auto w-full max-w-lg px-4 pb-8 pt-4" noValidate>
-      <h2 className="font-display text-xl font-bold">Vendre un ticket</h2>
+      <div className="ring-signature rounded-3xl p-4 text-center">
+        <p className="text-sm font-medium text-muted">Faire payer sur Wave :</p>
+        <p className="mt-1 font-mono text-[32px] font-bold leading-none tracking-wider tabular">{formatLocalPhone(wave)}</p>
+        <Button
+          variant="ghost"
+          className="mt-2"
+          onClick={async () => ((await copyText(wave)) ? toast.success("Numéro Wave copié.") : toast.error("Copie impossible."))}
+        >
+          <Copy className="size-4" aria-hidden />
+          Copier le numéro
+        </Button>
+      </div>
+      <h2 className="mt-6 font-display text-xl font-bold">Vendre un ticket</h2>
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Catégorie</legend>
         <div className="mt-2 grid gap-2">
@@ -196,8 +218,8 @@ export function SellPanel({
           type="tel"
           inputMode="tel"
           autoComplete="off"
-          placeholder="77 123 45 67"
-          hint="Indicatif +221 ajouté si vous l'omettez."
+          placeholder="07 00 00 00 00"
+          hint="Indicatif +225 ajouté si vous l'omettez."
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           error={errors.phone}

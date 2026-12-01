@@ -79,7 +79,7 @@ export function ScannerLogin() {
 
           {expired && (
             <p className="mt-5 rounded-2xl bg-[rgb(255_181_71/0.14)] px-4 py-3 text-[15px] font-medium text-warn" role="status">
-              Votre session a expiré ou a été désactivée. Reconnectez-vous.
+              Accès révoqué ou session expirée. Reconnectez-vous avec le code donné par l&apos;organisateur.
             </p>
           )}
 
@@ -122,7 +122,7 @@ export function ScannerLogin() {
               maxLength={9}
               aria-invalid={!!error}
               aria-describedby={error ? "code-err" : undefined}
-              className="mt-2 w-full rounded-3xl border-2 border-line-strong bg-surface-2 px-4 py-5 text-center font-mono text-[34px] font-bold tracking-[0.18em] text-fg placeholder:text-surface-3 focus:border-accent focus:outline-none aria-[invalid=true]:border-danger sm:text-[40px]"
+              className="mt-2 w-full rounded-3xl border-2 border-line-strong bg-surface-2 px-4 py-5 text-center font-mono text-[34px] font-bold tracking-[0.18em] text-fg placeholder:text-subtle/40 focus:border-accent focus:outline-none aria-[invalid=true]:border-danger sm:text-[40px]"
             />
             {error && (
               <p id="code-err" role="alert" className="mt-3 text-[15px] font-medium text-danger">

@@ -3,7 +3,7 @@
 import { AnimatePresence, m } from "motion/react";
 import { Check, Crown, Minus, Plus, Tag, Trash2 } from "lucide-react";
 import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
-import { formatFCFA } from "@/lib/format";
+import { formatFCFA, formatLocalPhone } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Field, TextField, inputClass } from "@/components/ui/field";
 import { Segmented, Switch } from "@/components/ui/misc";
@@ -163,7 +163,7 @@ function CategoryCard({
 
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Couleur du badge</legend>
-        <div className="mt-2 flex flex-wrap gap-1">
+        <div className="mt-2 grid max-w-sm grid-cols-7">
           {PALETTE.map((c) => {
             const active = c === cat.color;
             return (
@@ -173,7 +173,7 @@ function CategoryCard({
                 onClick={() => onChange({ ...cat, color: c })}
                 aria-pressed={active}
                 aria-label={`Couleur ${COLOR_NAMES[c] ?? c}${c === INVITE_COLOR ? " (conseillée pour les invités)" : ""}`}
-                className="inline-flex size-11 items-center justify-center rounded-full"
+                className="inline-flex h-11 w-full items-center justify-center rounded-full"
               >
                 <span
                   className={cn(
@@ -248,7 +248,7 @@ export function StepTickets({
           </p>
         </div>
         {revenue > 0 && (
-          <div className="text-right">
+          <div className="sm:text-right">
             <p className="text-sm text-muted">Recette si tout est vendu</p>
             <p className="font-semibold tabular">{formatFCFA(revenue)}</p>
           </div>
@@ -268,7 +268,7 @@ export function StepTickets({
       <div className="rounded-3xl border border-line bg-surface-2/60 p-4 sm:p-5">
         <Switch
           checked={value.allowResale}
-          onChange={(v) => onChange({ ...value, allowResale: v })}
+          onChange={(v) => onChange({ ...value, allowResale: v, resaleLimit: v && !value.resaleLimit ? "20" : value.resaleLimit })}
           label="Autoriser la revente sur place"
           description="Les contrôleurs autorisés pourront vendre des tickets à l'entrée (Wave ou espèces)."
         />
@@ -283,6 +283,20 @@ export function StepTickets({
             onChange={(e) => onChange({ ...value, resaleLimit: e.target.value.replace(/\D/g, "").slice(0, 5) })}
             error={errors.resaleLimit}
             hint="Laissez vide pour ne pas limiter."
+          />
+        )}
+        {value.allowResale && (
+          <TextField
+            className="mt-4"
+            label="Numéro Wave qui reçoit les paiements"
+            type="tel"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="07 05 01 95 09"
+            value={formatLocalPhone(value.waveNumber)}
+            onChange={(e) => onChange({ ...value, waveNumber: e.target.value.replace(/\D/g, "").slice(0, 15) })}
+            error={errors.waveNumber}
+            hint="Affiché en grand sur le téléphone des vendeurs."
           />
         )}
       </div>

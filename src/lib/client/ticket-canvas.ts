@@ -20,7 +20,7 @@ import {
   TICKET_H,
   TICKET_W,
 } from "@/lib/ticket-layout";
-import { formatPrice, formatSerial } from "@/lib/format";
+import { formatEventDate, formatPrice, formatSerial } from "@/lib/format";
 import type { TicketKind, TicketStatus } from "@/types/contracts";
 
 type Drawable = ImageBitmap | HTMLImageElement | HTMLCanvasElement;
@@ -52,29 +52,66 @@ function loadViaImgElement(blob: Blob): Promise<HTMLImageElement> {
   });
 }
 
+/** Libère la mémoire d'une image décodée ou d'un canevas (Android milieu de gamme : quelques Mo comptent). */
+export function releaseDrawable(d: Drawable | null | undefined) {
+  if (!d) return;
+  if (typeof ImageBitmap !== "undefined" && d instanceof ImageBitmap) d.close();
+  else if (d instanceof HTMLCanvasElement) {
+    d.width = 0;
+    d.height = 0;
+  } else if (d instanceof HTMLImageElement) d.src = "";
+}
+
+function freeCanvas(c: HTMLCanvasElement) {
+  c.width = 0;
+  c.height = 0;
+}
+
+/** Dimensions d'une image sans la décoder en entier (en-tête lu par <img>, orientation EXIF appliquée). */
+function probeSize(blob: Blob): Promise<{ w: number; h: number; img: HTMLImageElement }> {
+  return loadViaImgElement(blob).then((img) => ({ w: img.naturalWidth, h: img.naturalHeight, img }));
+}
+
 /**
- * Décode une image en respectant l'orientation EXIF et la réduit si nécessaire.
- * createImageBitmap(imageOrientation:"from-image") quand c'est possible, sinon <img>
- * (les navigateurs récents appliquent aussi l'EXIF aux <img>).
+ * Décode une image UNE fois, directement à taille réduite (plus grand côté ≤ maxPx) :
+ * createImageBitmap avec resizeWidth/resizeHeight quand c'est possible (aucune copie pleine
+ * résolution en mémoire), sinon repli <img> dessiné réduit sur un canevas. Orientation EXIF appliquée.
  */
 export async function decodeImage(blob: Blob, maxPx = MAX_SOURCE_PX): Promise<Drawable> {
-  let img: Drawable;
+  let probe: { w: number; h: number; img: HTMLImageElement };
   try {
-    img = await createImageBitmap(blob, { imageOrientation: "from-image" });
+    probe = await probeSize(blob);
   } catch {
-    img = await loadViaImgElement(blob);
+    throw new Error("Impossible de lire cette image. Essayez un fichier JPEG ou PNG.");
   }
-  const { w, h } = sizeOf(img);
+  const { w, h, img } = probe;
   if (!w || !h) throw new Error("Image vide ou illisible.");
   const scale = Math.min(1, maxPx / Math.max(w, h));
+  const tw = Math.max(1, Math.round(w * scale));
+  const th = Math.max(1, Math.round(h * scale));
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bmp = await createImageBitmap(
+        blob,
+        scale < 1
+          ? { imageOrientation: "from-image", resizeWidth: tw, resizeHeight: th, resizeQuality: "high" }
+          : { imageOrientation: "from-image" },
+      );
+      img.src = "";
+      return bmp;
+    } catch {
+      /* repli ci-dessous */
+    }
+  }
   if (scale >= 1) return img;
   const c = document.createElement("canvas");
-  c.width = Math.round(w * scale);
-  c.height = Math.round(h * scale);
-  const cx = c.getContext("2d")!;
+  c.width = tw;
+  c.height = th;
+  const cx = c.getContext("2d");
+  if (!cx) throw new Error("Mémoire insuffisante pour traiter cette image. Fermez d'autres applications et réessayez.");
   cx.imageSmoothingQuality = "high";
-  cx.drawImage(img, 0, 0, c.width, c.height);
-  if ("close" in img) img.close();
+  cx.drawImage(img, 0, 0, tw, th);
+  img.src = "";
   return c;
 }
 
@@ -86,9 +123,8 @@ export async function loadRemoteImage(url: string): Promise<Drawable> {
 }
 
 export async function imageAspect(blob: Blob): Promise<number> {
-  const img = await decodeImage(blob, 512);
-  const { w, h } = sizeOf(img);
-  if ("close" in img && typeof img.close === "function") img.close();
+  const { w, h, img } = await probeSize(blob);
+  img.src = "";
   return w / h;
 }
 
@@ -166,12 +202,14 @@ function drawBlurredCover(ctx: CanvasRenderingContext2D, img: Drawable) {
     const rt = coverRect(sw, sh, tiny.width, tiny.height, 1.18);
     tc.drawImage(img, rt.x, rt.y, rt.w, rt.h);
     sc.drawImage(tiny, 0, 0, small.width, small.height);
+    freeCanvas(tiny);
   }
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(small, 0, 0, TICKET_W, TICKET_H);
   ctx.restore();
+  freeCanvas(small);
 }
 
 function canvasToBlob(c: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
@@ -186,6 +224,17 @@ function canvasToBlob(c: HTMLCanvasElement, type: string, quality?: number): Pro
  */
 export async function composeTicketBackground(file: File | Blob): Promise<Blob> {
   const img = await decodeImage(file);
+  try {
+    const { blob, canvas } = await composeTicketBackgroundFrom(img);
+    freeCanvas(canvas);
+    return blob;
+  } finally {
+    releaseDrawable(img);
+  }
+}
+
+/** Compose le fond 9:16 depuis une image déjà décodée. Renvoie aussi le canevas, réutilisable pour l'aperçu. */
+export async function composeTicketBackgroundFrom(img: Drawable): Promise<{ blob: Blob; canvas: HTMLCanvasElement }> {
   const canvas = document.createElement("canvas");
   canvas.width = TICKET_W;
   canvas.height = TICKET_H;
@@ -230,13 +279,21 @@ export async function composeTicketBackground(file: File | Blob): Promise<Blob> 
   ctx.stroke();
   ctx.restore();
 
-  if ("close" in img && typeof img.close === "function") img.close();
-  return canvasToBlob(canvas, "image/jpeg", 0.88);
+  return { blob: await canvasToBlob(canvas, "image/jpeg", 0.88), canvas };
 }
 
 /** Réduit une photo d'affiche en JPEG raisonnable (orientation EXIF appliquée) pour l'envoi. */
 export async function normalizePoster(file: File | Blob): Promise<Blob> {
   const img = await decodeImage(file, 2048);
+  try {
+    return await normalizePosterFrom(img);
+  } finally {
+    releaseDrawable(img);
+  }
+}
+
+/** JPEG de l'affiche (fond blanc pour la transparence) depuis une image déjà décodée. */
+export async function normalizePosterFrom(img: Drawable): Promise<Blob> {
   const { w, h } = sizeOf(img);
   const c = document.createElement("canvas");
   c.width = w;
@@ -244,9 +301,16 @@ export async function normalizePoster(file: File | Blob): Promise<Blob> {
   const cx = c.getContext("2d")!;
   cx.fillStyle = "#FFFFFF";
   cx.fillRect(0, 0, w, h);
-  cx.drawImage(img, 0, 0);
-  if ("close" in img && typeof img.close === "function") img.close();
-  return canvasToBlob(c, "image/jpeg", 0.9);
+  cx.drawImage(img, 0, 0, w, h);
+  try {
+    return await canvasToBlob(c, "image/jpeg", 0.9);
+  } finally {
+    freeCanvas(c);
+  }
+}
+
+export function drawableSize(img: Drawable) {
+  return sizeOf(img);
 }
 
 // ---------------------------------------------------------------- polices
@@ -366,15 +430,6 @@ export type RenderTicketOptions = {
   scale?: number;
 };
 
-const DATE_FMT = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Africa/Dakar",
-});
-const TIME_FMT = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Dakar" });
-
 function drawFallbackBg(ctx: CanvasRenderingContext2D) {
   const g = ctx.createLinearGradient(0, 0, TICKET_W, TICKET_H);
   g.addColorStop(0, "#2A1B6B");
@@ -386,7 +441,20 @@ function drawFallbackBg(ctx: CanvasRenderingContext2D) {
   ctx.fillRect(0, 0, TICKET_W, TICKET_H);
 }
 
-function drawQr(ctx: CanvasRenderingContext2D, payload: string) {
+function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
+  if (!payload.trim()) {
+    // ticket utilisé / annulé : le serveur ne fournit plus de QR, on n'en dessine aucun
+    ctx.fillStyle = "#EFEFF4";
+    ctx.beginPath();
+    roundRectPath(ctx, QR.x, QR.y, QR.size, QR.size, 24);
+    ctx.fill();
+    ctx.fillStyle = "#6B6B7B";
+    ctx.font = `700 34px ${fonts.sans}`;
+    ctx.textAlign = "center";
+    ctx.fillText("QR désactivé", QR.x + QR.size / 2, QR.y + QR.size / 2 + 12);
+    ctx.textAlign = "left";
+    return;
+  }
   const qr = QRCode.create(payload, { errorCorrectionLevel: QR.errorCorrection });
   const count = qr.modules.size;
   const total = count + QR.margin * 2;
@@ -410,9 +478,8 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string) {
   ctx.fill(p);
 }
 
-function drawStub(ctx: CanvasRenderingContext2D, bg: Drawable | null) {
+function drawStub(ctx: CanvasRenderingContext2D) {
   const { x, y, w, h, radius, fill } = STUB;
-  const nr = PERFORATION.notchRadius;
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.35)";
   ctx.shadowBlur = 40;
@@ -423,27 +490,15 @@ function drawStub(ctx: CanvasRenderingContext2D, bg: Drawable | null) {
   ctx.fill();
   ctx.restore();
 
-  // encoches de part et d'autre de la perforation : on y redessine le fond
+  // perforation décorative le long du bord haut du talon (identique au PDF serveur)
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, PERFORATION.y, nr, 0, Math.PI * 2);
-  ctx.moveTo(x + w + nr, PERFORATION.y);
-  ctx.arc(x + w, PERFORATION.y, nr, 0, Math.PI * 2);
-  ctx.clip();
-  if (bg) ctx.drawImage(bg, 0, 0, TICKET_W, TICKET_H);
-  else drawFallbackBg(ctx);
-  ctx.restore();
-
-  // ligne de perforation (pointillés) juste sous le bord supérieur du talon
-  ctx.save();
-  ctx.strokeStyle = "#D7D7E2";
+  ctx.strokeStyle = "#C9C9D4";
   ctx.lineWidth = 4;
-  ctx.lineCap = "round";
   ctx.setLineDash([PERFORATION.dash, PERFORATION.gap]);
   ctx.beginPath();
-  const py = PERFORATION.y + 12;
-  ctx.moveTo(x + nr + 18, py);
-  ctx.lineTo(x + w - nr - 18, py);
+  const py = PERFORATION.y + 3;
+  ctx.moveTo(x + radius, py);
+  ctx.lineTo(x + w - radius, py);
   ctx.stroke();
   ctx.restore();
 }
@@ -482,17 +537,19 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
   const ctx = canvas.getContext("2d")!;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.imageSmoothingQuality = "high";
-  ctx.textBaseline = "top";
+  // Convention partagée avec src/server/pdf.ts : les `y` des textes sont des lignes de base,
+  // les `y` des formes sont leur bord haut.
+  ctx.textBaseline = "alphabetic";
 
   // 1. fond
   if (o.bg) ctx.drawImage(o.bg, 0, 0, TICKET_W, TICKET_H);
   else drawFallbackBg(ctx);
 
   // 2. talon + perforation
-  drawStub(ctx, o.bg);
+  drawStub(ctx);
 
   // 3. QR + code lisible
-  drawQr(ctx, o.qrPayload);
+  drawQr(ctx, o.qrPayload ?? "", fonts);
   ctx.fillStyle = CODE_UNDER_QR.color;
   ctx.font = `${CODE_UNDER_QR.weight} ${CODE_UNDER_QR.size}px ${fonts.mono}`;
   drawSpacedText(ctx, o.code, QR.x + QR.size / 2, CODE_UNDER_QR.y, CODE_UNDER_QR.letterSpacing);
@@ -511,13 +568,13 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
   ctx.font = `${meta.weight} ${meta.size}px ${fonts.sans}`;
   ctx.fillStyle = meta.color;
   const d = new Date(o.startsAt);
-  const dateLine = Number.isNaN(d.getTime()) ? "" : `${DATE_FMT.format(d)} · ${TIME_FMT.format(d)}`;
+  const dateLine = Number.isNaN(d.getTime()) ? "" : formatEventDate(o.startsAt);
   ctx.fillText(ellipsize(ctx, dateLine, maxW), tx, meta.y);
   ctx.fillText(ellipsize(ctx, o.venue, maxW), tx, meta.y + meta.lineHeight);
 
   const b = TEXT.badge;
   ctx.font = `${b.weight} ${b.size}px ${fonts.display}`;
-  const badgeText = ellipsize(ctx, o.typeName.toUpperCase(), maxW - b.padX * 2);
+  const badgeText = ellipsize(ctx, o.typeName || "Ticket", maxW - b.padX * 2);
   const bw = Math.min(maxW, ctx.measureText(badgeText).width + b.padX * 2);
   ctx.beginPath();
   roundRectPath(ctx, tx, b.y, bw, b.h, b.radius);
@@ -529,14 +586,18 @@ export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOpt
     ctx.stroke();
   }
   ctx.fillStyle = readableOn(o.color);
-  ctx.textBaseline = "middle";
-  ctx.fillText(badgeText, tx + b.padX, b.y + b.h / 2 + 1);
-  ctx.textBaseline = "top";
+  ctx.fillText(badgeText, tx + b.padX, b.y + b.h / 2 + b.size * 0.35);
 
   const pr = TEXT.price;
-  ctx.font = `${pr.weight} ${pr.size}px ${fonts.display}`;
-  ctx.fillStyle = pr.color;
   const priceText = o.kind === "invite" ? "INVITÉ" : formatPrice(o.price);
+  // réduit si trop large, comme le PDF
+  let priceSize: number = pr.size;
+  ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
+  while (priceSize > 24 && ctx.measureText(priceText).width > maxW) {
+    priceSize -= 2;
+    ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
+  }
+  ctx.fillStyle = pr.color;
   ctx.fillText(ellipsize(ctx, priceText, maxW), tx, pr.y);
 
   const se = TEXT.serial;

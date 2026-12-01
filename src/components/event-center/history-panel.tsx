@@ -107,7 +107,12 @@ function ScansLog({ eventId }: { eventId: string }) {
                 <li key={it.id} className="flex items-center gap-3 py-3">
                   <span className="size-2.5 shrink-0 rounded-full" style={{ background: r?.dot }} aria-hidden />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[15px] font-semibold">{SINGULAR[it.result] ?? it.result}</p>
+                    <p className="flex items-center gap-2 text-[15px] font-semibold">
+                      {SINGULAR[it.result] ?? it.result}
+                      {it.source === "manual" && (
+                        <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-muted">manuel</span>
+                      )}
+                    </p>
                     <p className="truncate text-sm text-muted">
                       {it.ticket ? `${it.ticket.typeName} · ${formatSerial(it.ticket.serial)} · ${it.ticket.code}` : "QR non reconnu"} · {it.scannerLabel}
                     </p>
@@ -131,7 +136,9 @@ function ScansLog({ eventId }: { eventId: string }) {
 }
 
 function SalesLog({ eventId }: { eventId: string }) {
+  const toast = useToast();
   const { data, error, loading, reload } = useApi<{ items: SaleDTO[] }>(`/api/events/${eventId}/sales`);
+  const [exporting, setExporting] = useState(false);
   const items = data?.items ?? [];
   return (
     <Card>
@@ -141,6 +148,26 @@ function SalesLog({ eventId }: { eventId: string }) {
           <RefreshCw className="size-5" aria-hidden />
         </IconButton>
       </div>
+      <Button
+        variant="secondary"
+        block
+        className="mt-3"
+        loading={exporting}
+        onClick={async () => {
+          setExporting(true);
+          try {
+            await downloadFile(`/api/events/${eventId}/sales.csv`, "ventes.csv");
+          } catch (e) {
+            toast.error(errorMessage(e));
+          } finally {
+            setExporting(false);
+          }
+        }}
+      >
+        <FileDown className="size-5" aria-hidden />
+        Exporter les ventes (CSV)
+      </Button>
+      <p className="mt-2 text-xs text-subtle">À rapprocher du relevé Wave Business (références Wave normalisées).</p>
       {loading && !data ? (
         <Skeleton className="mt-4 h-24 rounded-2xl" />
       ) : error && !data ? (
@@ -247,7 +274,7 @@ export function HistoryPanel({ eventId }: { eventId: string }) {
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4 [&>*]:min-w-0">
       <div className="flex flex-wrap justify-end">
         <Button
           variant="secondary"
@@ -267,9 +294,9 @@ export function HistoryPanel({ eventId }: { eventId: string }) {
           Exporter les tickets (CSV)
         </Button>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[1.3fr_1fr] [&>*]:min-w-0">
         <ScansLog eventId={eventId} />
-        <div className="grid content-start gap-4">
+        <div className="grid content-start gap-4 [&>*]:min-w-0">
           <VoidTicket eventId={eventId} />
           <SalesLog eventId={eventId} />
         </div>

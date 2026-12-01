@@ -61,7 +61,7 @@ export function ScannersPanel({ event }: { event: EventDTO }) {
     : "";
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr]">
+    <div className="grid gap-4 lg:grid-cols-[1fr_1.3fr] [&>*]:min-w-0">
       <Card>
         <h2 className="font-display text-lg font-bold">Ajouter un contrôleur</h2>
         <p className="mt-1 text-sm text-muted">Chaque contrôleur reçoit un code d&apos;accès personnel pour scanner depuis son téléphone.</p>

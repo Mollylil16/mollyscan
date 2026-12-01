@@ -40,7 +40,7 @@ function DemoPoster() {
         </div>
         <div className="mt-[3%] flex items-center justify-between font-semibold uppercase" style={{ fontSize: "4cqw", letterSpacing: "0.12em" }}>
           <span>Sam. 14 déc.</span>
-          <span>Le Phare · Dakar</span>
+          <span>Treichville · Abidjan</span>
         </div>
       </div>
     </div>
@@ -143,9 +143,6 @@ export function HeroTicket({ qrPath, qrSize }: { qrPath: string; qrSize: number 
             animate={{ y: phase === 2 ? "0%" : "115%" }}
             transition={{ duration: 0.7, ease: [0.2, 0.9, 0.3, 1] }}
           >
-            {/* encoches */}
-            <span aria-hidden className="absolute -left-[2.4cqw] -top-[2.4cqw] size-[4.8cqw] rounded-full bg-[#2a1a3a]" />
-            <span aria-hidden className="absolute -right-[2.4cqw] -top-[2.4cqw] size-[4.8cqw] rounded-full bg-[#2a1a3a]" />
             <span aria-hidden className="absolute left-[6%] right-[6%] top-[2%] border-t-[0.4cqw] border-dashed border-[#D7D7E2]" />
 
             {/* QR */}
@@ -172,12 +169,12 @@ export function HeroTicket({ qrPath, qrSize }: { qrPath: string; qrSize: number 
             {/* textes */}
             <div className="absolute" style={{ left: `${((TEXT.x - STUB.x) / STUB.w) * 100}%`, right: "4%", top: `${((TEXT.eventName.y - STUB.y) / STUB.h) * 100}%` }}>
               <div className="font-display font-extrabold leading-[1.1] text-[#0B0B12]" style={{ fontSize: fz(TEXT.eventName.size) }}>
-                Afro Night Vol. 7
+                Afro Night
               </div>
               <div className="mt-[6%] leading-snug text-[#4A4A5A]" style={{ fontSize: fz(TEXT.meta.size) }}>
                 sam. 14 déc. 2026 · 21:00
                 <br />
-                Le Phare, Dakar
+                Palais de la Culture, Abidjan
               </div>
               <m.div
                 className="mt-[7%] inline-flex items-center rounded-full bg-[#7C5CFF] font-display font-bold text-white"

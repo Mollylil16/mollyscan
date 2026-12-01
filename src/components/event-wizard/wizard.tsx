@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, m } from "motion/react";
 import { ArrowLeft, ArrowRight, CalendarDays, Crown, MapPin, Pencil, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { formatEventDate, formatFCFA } from "@/lib/format";
+import { useHydrated } from "@/lib/client/hooks";
+import { uuid } from "@/lib/client/ids";
+import { Skeleton } from "@/components/ui/misc";
 import {
   hasTicketErrors,
   initialInfo,
@@ -37,20 +40,71 @@ const STEPS = [
 
 const nf = new Intl.NumberFormat("fr-FR");
 
+const DRAFT_KEY = "ms-wizard-draft";
+type SavedDraft = { v: 1; clientRef: string; step: number; info: InfoDraft; tickets: TicketsDraft };
+
+function loadDraft(): SavedDraft | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as SavedDraft;
+    return d?.v === 1 && d.clientRef ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearWizardDraft() {
+  try {
+    sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+/** Le brouillon vit dans sessionStorage : on ne rend l'assistant qu'une fois côté navigateur. */
 export function Wizard() {
-  const [step, setStep] = useState(0);
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return (
+      <div className="mx-auto max-w-2xl" aria-busy>
+        <Skeleton className="h-5 w-40" />
+        <Skeleton className="mt-6 h-2 w-full" />
+        <Skeleton className="mt-8 h-9 w-2/3" />
+        <Skeleton className="mt-8 h-64 rounded-3xl" />
+      </div>
+    );
+  }
+  return <WizardInner />;
+}
+
+function WizardInner() {
+  const [saved] = useState(loadDraft);
+  // clé de création conservée : rejouer la création (réseau coupé, reconnexion) ne crée pas de doublon
+  const [clientRef] = useState(() => saved?.clientRef ?? uuid());
+  // l'affiche n'est pas conservée (trop lourde) : si besoin, on la redemande
+  const [step, setStep] = useState(() => Math.min(saved?.step ?? 0, 2));
   const [dir, setDir] = useState(1);
-  const [info, setInfo] = useState<InfoDraft>(initialInfo);
-  const [tickets, setTickets] = useState<TicketsDraft>(initialTickets);
+  const [info, setInfo] = useState<InfoDraft>(() => saved?.info ?? initialInfo);
+  const [tickets, setTickets] = useState<TicketsDraft>(() => (saved?.tickets ? { ...initialTickets(), ...saved.tickets } : initialTickets()));
   const [poster, setPoster] = useState<PosterDraft | null>(null);
+
+  useEffect(() => {
+    try {
+      const d: SavedDraft = { v: 1, clientRef, step, info, tickets };
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+    } catch {
+      /* stockage plein ou indisponible : l'assistant fonctionne sans */
+    }
+  }, [clientRef, step, info, tickets]);
   const [infoErrors, setInfoErrors] = useState<InfoErrors>({});
   const [ticketErrors, setTicketErrors] = useState<TicketsErrors>({ byKey: {} });
   const [posterError, setPosterError] = useState<string | null>(null);
 
   const startsAt = useMemo(() => (info.date ? toStartsAt(info) : new Date(0).toISOString()), [info]);
   const total = totalTickets(tickets.categories);
-  const input = useMemo(() => (step === 3 ? toCreateInput(info, tickets) : null), [step, info, tickets]);
-  const { state: publishState, run } = usePublish({ input, poster });
+  const input = useMemo(() => (step === 3 ? toCreateInput(info, tickets, clientRef) : null), [step, info, tickets, clientRef]);
+  const { state: publishState, run, resumePath } = usePublish({ input, poster, onDone: clearWizardDraft, resumePath: "/evenements/nouveau" });
 
   const previewTypes = tickets.categories.map((c) => ({
     key: c.key,
@@ -204,6 +258,7 @@ export function Wizard() {
           planned={total}
           backgroundUrl={poster.backgroundUrl}
           onRetry={() => publishState.status === "error" && run(publishState.step)}
+          resumePath={resumePath}
         />
       )}
     </div>
@@ -244,7 +299,7 @@ function Recap({
     <div className="flex flex-col gap-4">
       <section className="flex gap-4 rounded-3xl border border-line bg-surface p-4">
         {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
-        <img src={poster.backgroundUrl} alt="" className="aspect-[9/16] w-20 shrink-0 rounded-xl object-cover sm:w-24" />
+        <img src={poster.backgroundUrl} alt="" className="aspect-[9/16] w-20 shrink-0 self-start rounded-xl object-cover sm:w-24" />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <h2 className="font-display text-lg font-bold leading-tight">{info.name}</h2>

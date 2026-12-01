@@ -22,7 +22,7 @@ const LABELS: Record<PublishStep, string> = {
 export type PublishState =
   | { status: "idle" }
   | { status: "running"; step: PublishStep; eventId: string | null }
-  | { status: "error"; step: PublishStep; eventId: string | null; message: string }
+  | { status: "error"; step: PublishStep; eventId: string | null; message: string; authExpired?: boolean }
   | { status: "done"; eventId: string; generated: number | null };
 
 async function uploadWithRetry(path: string, blob: Blob) {
@@ -48,7 +48,22 @@ async function uploadWithRetry(path: string, blob: Blob) {
  * Enchaîne création → envoi Storage → association → génération.
  * En cas d'échec, `run(step)` reprend à l'étape fautive sans recréer ce qui existe déjà.
  */
-export function usePublish({ input, poster, existingEventId }: { input: CreateEventInput | null; poster: PosterDraft | null; existingEventId?: string }) {
+class AuthExpiredError extends Error {}
+
+export function usePublish({
+  input,
+  poster,
+  existingEventId,
+  onDone,
+  resumePath,
+}: {
+  input: CreateEventInput | null;
+  poster: PosterDraft | null;
+  existingEventId?: string;
+  onDone?: () => void;
+  /** page où revenir après reconnexion */
+  resumePath?: string;
+}) {
   const [state, setState] = useState<PublishState>({ status: "idle" });
   const eventIdRef = useRef<string | null>(existingEventId ?? null);
   const running = useRef(false);
@@ -61,19 +76,19 @@ export function usePublish({ input, poster, existingEventId }: { input: CreateEv
       try {
         for (step of ORDER.slice(ORDER.indexOf(from))) {
           setState({ status: "running", step, eventId: eventIdRef.current });
+          // session vérifiée avant chaque étape : une expiration est expliquée, pas confondue avec une panne
+          const { data: auth } = await supabase().auth.getUser();
+          if (!auth.user) throw new AuthExpiredError();
           if (step === "create") {
             if (!input) throw new Error("Informations manquantes.");
             const { event } = await api<{ event: EventDTO }>("/api/events", { body: input });
             eventIdRef.current = event.id;
           } else if (step === "upload") {
-            const { data } = await supabase().auth.getUser();
-            if (!data.user) throw new ApiClientError(401, "unauthenticated", "Votre session a expiré. Reconnectez-vous puis reprenez.");
-            const base = `${data.user.id}/${eventIdRef.current}`;
+            const base = `${auth.user.id}/${eventIdRef.current}`;
             await uploadWithRetry(`${base}/poster.jpg`, poster!.poster);
             await uploadWithRetry(`${base}/ticket-bg.jpg`, poster!.background);
           } else if (step === "attach") {
-            const { data } = await supabase().auth.getUser();
-            const base = `${data.user!.id}/${eventIdRef.current}`;
+            const base = `${auth.user.id}/${eventIdRef.current}`;
             const body: AttachPosterInput = { posterPath: `${base}/poster.jpg`, ticketBgPath: `${base}/ticket-bg.jpg` };
             await api(`/api/events/${eventIdRef.current}/poster`, { body });
           } else {
@@ -84,23 +99,34 @@ export function usePublish({ input, poster, existingEventId }: { input: CreateEv
                 timeoutMs: 120_000,
               });
               setState({ status: "done", eventId: eventIdRef.current!, generated: res.generated });
+              onDone?.();
             } catch (e) {
               if (e instanceof ApiClientError && e.status === 409) {
                 setState({ status: "done", eventId: eventIdRef.current!, generated: null });
+                onDone?.();
               } else throw e;
             }
           }
         }
       } catch (e) {
-        setState({ status: "error", step, eventId: eventIdRef.current, message: errorMessage(e) });
+        const expired = e instanceof AuthExpiredError || (e instanceof ApiClientError && e.status === 401);
+        setState({
+          status: "error",
+          step,
+          eventId: eventIdRef.current,
+          authExpired: expired,
+          message: expired
+            ? "Votre session a expiré. Reconnectez-vous : votre brouillon est conservé sur ce téléphone (l'affiche pourra vous être redemandée)."
+            : errorMessage(e),
+        });
       } finally {
         running.current = false;
       }
     },
-    [input, poster],
+    [input, poster, onDone],
   );
 
-  return { state, run };
+  return { state, run, resumePath };
 }
 
 function CountUp({ to }: { to: number }) {
@@ -128,6 +154,7 @@ export function PublishScreen({
   backgroundUrl,
   onRetry,
   onFinish,
+  resumePath,
 }: {
   state: PublishState;
   planned: number;
@@ -135,6 +162,8 @@ export function PublishScreen({
   onRetry: () => void;
   /** si fourni, le bouton final appelle cette fonction au lieu de naviguer */
   onFinish?: () => void;
+  /** page où revenir après reconnexion */
+  resumePath?: string;
 }) {
   if (state.status === "idle") return null;
   const currentIdx = state.status === "done" ? ORDER.length : ORDER.indexOf(state.step);
@@ -142,7 +171,7 @@ export function PublishScreen({
   const count = done ? (state.generated ?? planned) : planned;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-bg/95 px-4 py-10" role="dialog" aria-modal aria-labelledby="pub-title">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-bg px-4 py-10" role="dialog" aria-modal aria-labelledby="pub-title">
       <div aria-hidden className="aurora pointer-events-none absolute inset-0" />
       <div className="relative w-full max-w-md text-center">
         {/* pile de tickets qui se distribuent : montre la multiplication affiche → N tickets */}
@@ -224,9 +253,15 @@ export function PublishScreen({
                 <div className="mt-6" role="alert">
                   <p className="rounded-2xl bg-[rgb(255_107_122/0.12)] px-4 py-3 text-[15px] font-medium text-danger">{state.message}</p>
                   <div className="mt-4 flex flex-col gap-3">
-                    <Button size="lg" onClick={onRetry} block>
-                      Reprendre à cette étape
-                    </Button>
+                    {state.authExpired ? (
+                      <ButtonLink href={`/connexion?next=${encodeURIComponent(resumePath ?? (state.eventId ? `/evenements/${state.eventId}` : "/evenements/nouveau"))}`} size="lg" block>
+                        Me reconnecter
+                      </ButtonLink>
+                    ) : (
+                      <Button size="lg" onClick={onRetry} block>
+                        Reprendre à cette étape
+                      </Button>
+                    )}
                     {state.eventId && (
                       <ButtonLink href={`/evenements/${state.eventId}`} variant="ghost" block>
                         Terminer plus tard depuis l&apos;événement

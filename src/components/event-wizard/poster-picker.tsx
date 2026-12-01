@@ -6,7 +6,7 @@ import { ArrowRight, Camera, ImageUp, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { TicketCanvas } from "@/components/ticket/ticket-canvas";
-import { composeTicketBackground, decodeImage, normalizePoster } from "@/lib/client/ticket-canvas";
+import { composeTicketBackgroundFrom, decodeImage, drawableSize, normalizePosterFrom, releaseDrawable } from "@/lib/client/ticket-canvas";
 import type { TicketKind } from "@/types/contracts";
 import type { PosterDraft } from "./draft";
 
@@ -63,31 +63,33 @@ export function PosterPicker({
       return;
     }
     setBusy(true);
+    let img: Awaited<ReturnType<typeof decodeImage>> | null = null;
     try {
-      const [background, poster, probe] = await Promise.all([
-        composeTicketBackground(file),
-        normalizePoster(file),
-        decodeImage(file, 64),
-      ]);
-      const pw = probe instanceof HTMLImageElement ? probe.naturalWidth : probe.width;
-      const ph = probe instanceof HTMLImageElement ? probe.naturalHeight : probe.height;
-      if ("close" in probe && typeof probe.close === "function") probe.close();
-      const bitmap = (await decodeImage(background, 1920)) as ImageBitmap | HTMLImageElement;
+      // UN seul décodage, déjà réduit, réutilisé en séquence pour le fond, l'affiche normalisée et l'aperçu
+      img = await decodeImage(file, 2048);
+      const { w: pw, h: ph } = drawableSize(img);
+      const { blob: background, canvas: bgCanvas } = await composeTicketBackgroundFrom(img);
+      const poster = await normalizePosterFrom(img);
+      releaseDrawable(img);
+      img = null;
       if (value) {
         URL.revokeObjectURL(value.originalUrl);
         URL.revokeObjectURL(value.backgroundUrl);
+        releaseDrawable(value.bitmap);
       }
       onChange({
         file,
         poster,
         background,
-        bitmap,
+        bitmap: bgCanvas,
         aspect: pw / ph,
         originalUrl: URL.createObjectURL(poster),
         backgroundUrl: URL.createObjectURL(background),
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Impossible de lire cette image. Essayez un autre fichier.");
+      releaseDrawable(img);
+      const msg = e instanceof Error ? e.message : "";
+      setError(/[éèàç]|^Image|^Impossible|^Mémoire/.test(msg) ? msg : "Impossible de lire cette image. Essayez un autre fichier JPEG ou PNG.");
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -231,7 +233,7 @@ export function PosterPicker({
             className="shadow-[0_30px_60px_-20px_rgb(0_0_0/0.7)]"
           />
         </div>
-        <div>
+        <div className="order-first sm:order-none">
           <h3 id="apercu" className="font-display text-base font-bold">
             Aperçu en direct
           </h3>

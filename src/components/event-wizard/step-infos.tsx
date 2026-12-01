@@ -29,7 +29,7 @@ export function StepInfos({
       />
       <TextField
         label="Lieu"
-        placeholder="Ex. Le Phare, Dakar"
+        placeholder="Ex. Palais de la Culture, Abidjan"
         value={value.venue}
         onChange={set("venue")}
         error={errors.venue}
@@ -40,7 +40,7 @@ export function StepInfos({
         <TextField label="Date" type="date" value={value.date} onChange={set("date")} error={errors.date} required />
         <TextField label="Heure" type="time" value={value.time} onChange={set("time")} error={errors.time} required />
       </div>
-      <p className="-mt-2 text-[13px] text-subtle">Heure affichée telle quelle sur les tickets (heure de Dakar).</p>
+      <p className="-mt-2 text-[13px] text-subtle">Heure imprimée telle quelle sur les tickets (heure d&apos;Abidjan, GMT).</p>
       <TextAreaField
         label="Description"
         optional

@@ -62,16 +62,18 @@ const FRAUD = [
 export default function Home() {
   const qr = demoQr();
   return (
-    <div className="relative flex min-h-dvh flex-col">
+    <div className="relative flex min-h-dvh flex-col overflow-x-clip">
       <div aria-hidden className="aurora pointer-events-none absolute inset-x-0 top-0 h-[900px]" />
 
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <Logo href={null} />
         <nav className="flex items-center gap-1 sm:gap-2" aria-label="Accès">
-          <ButtonLink href="/scan" variant="ghost" size="sm" className="hidden sm:inline-flex">
-            <ScanLine className="size-4" aria-hidden />
-            Je suis scanneur
-          </ButtonLink>
+          <span className="hidden sm:block">
+            <ButtonLink href="/scan" variant="ghost" size="sm">
+              <ScanLine className="size-4" aria-hidden />
+              Je suis scanneur
+            </ButtonLink>
+          </span>
           <ButtonLink href="/connexion" variant="secondary" size="md">
             Connexion
           </ButtonLink>

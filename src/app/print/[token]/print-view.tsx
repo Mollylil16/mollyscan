@@ -1,9 +1,10 @@
 "use client";
 
 import { use, useState } from "react";
-import { CalendarDays, Download, FileStack, MapPin, Scissors, StretchHorizontal, Ticket } from "lucide-react";
+import { CalendarDays, FileStack, MapPin, Scissors, StretchHorizontal, Ticket } from "lucide-react";
+import type { PrintInfoDTO } from "@/types/contracts";
 import { useApi } from "@/lib/client/hooks";
-import { downloadFile, errorMessage } from "@/lib/client/api";
+import { ApiClientError, downloadFile, errorMessage } from "@/lib/client/api";
 import { formatEventDate } from "@/lib/format";
 import { Logo } from "@/components/brand";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,8 @@ type PrintInfo = {
   event: { name: string; venue: string; startsAt: string };
   totalTickets: number;
   byType: { name: string; count: number }[];
+  parts: PrintInfoDTO["parts"];
+  downloadsLeft: number;
 };
 
 const nf = new Intl.NumberFormat("fr-FR");
@@ -23,17 +26,22 @@ export function PrintView({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
   const toast = useToast();
   const { data, error, loading, reload } = useApi<PrintInfo>(`/api/print/${encodeURIComponent(token)}`);
-  const [busy, setBusy] = useState<"a4" | "single" | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  async function dl(layout: "a4" | "single") {
-    setBusy(layout);
+  async function dl(layout: "a4" | "single", part: number) {
+    setBusy(`${layout}-${part}`);
     try {
-      await downloadFile(`/api/print/${encodeURIComponent(token)}/pdf?layout=${layout}`, `tickets-${layout}.pdf`);
+      await downloadFile(`/api/print/${encodeURIComponent(token)}/pdf?layout=${layout}&part=${part}`, `tickets-${layout}-partie-${part}.pdf`);
       toast.success("PDF téléchargé.");
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.error(
+        e instanceof ApiClientError && e.status === 410
+          ? "Ce lien est révoqué ou n'a plus de téléchargements disponibles. Demandez un nouveau lien à l'organisateur."
+          : errorMessage(e),
+      );
     } finally {
       setBusy(null);
+      void reload(true);
     }
   }
 
@@ -55,9 +63,11 @@ export function PrintView({ params }: { params: Promise<{ token: string }> }) {
           <ErrorState
             className="mt-10"
             message={
-              error?.status === 404 || error?.status === 410 || error?.status === 401
-                ? "Ce lien d'impression a expiré ou n'est plus valide. Demandez un nouveau lien à l'organisateur."
-                : (error?.message ?? "Lien indisponible.")
+              error?.status === 410
+                ? "Ce lien a été révoqué ou ses téléchargements sont épuisés. Demandez un nouveau lien à l'organisateur."
+                : error?.status === 404 || error?.status === 401
+                  ? "Ce lien d'impression a expiré ou n'existe pas. Demandez un nouveau lien à l'organisateur."
+                  : (error?.message ?? "Lien indisponible.")
             }
             onRetry={error?.isNetwork ? () => reload() : undefined}
           />
@@ -94,27 +104,40 @@ export function PrintView({ params }: { params: Promise<{ token: string }> }) {
               </ul>
             </section>
 
-            <section className="mt-6 grid gap-4 sm:grid-cols-2" aria-label="Téléchargements">
-              <div className="flex flex-col rounded-3xl border border-line bg-surface p-5">
-                <FileStack className="size-7 text-accent" aria-hidden />
-                <h3 className="mt-3 font-semibold">A4 · 2 tickets par page</h3>
-                <p className="mt-1 flex-1 text-sm text-muted">
-                  Avec traits de coupe. {nf.format(Math.ceil(data.totalTickets / 2))} pages environ.
+            <section className="mt-6" aria-labelledby="dl">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id="dl" className="font-display text-lg font-bold">
+                  Fichiers à télécharger
+                </h2>
+                <p className={`text-sm font-semibold ${data.downloadsLeft > 0 ? "text-muted" : "text-danger"}`} aria-live="polite">
+                  {data.downloadsLeft > 0
+                    ? `${data.downloadsLeft} téléchargement${data.downloadsLeft > 1 ? "s" : ""} restant${data.downloadsLeft > 1 ? "s" : ""}`
+                    : "Plus aucun téléchargement disponible"}
                 </p>
-                <Button className="mt-4" size="lg" block onClick={() => dl("a4")} loading={busy === "a4"} disabled={busy !== null}>
-                  <Download className="size-5" aria-hidden />
-                  PDF A4
-                </Button>
               </div>
-              <div className="flex flex-col rounded-3xl border border-line bg-surface p-5">
-                <StretchHorizontal className="size-7 rotate-90 text-accent" aria-hidden />
-                <h3 className="mt-3 font-semibold">Unitaire 9:16 (90 × 160 mm)</h3>
-                <p className="mt-1 flex-1 text-sm text-muted">Un ticket par page, pour une imprimante numérique ou un massicot.</p>
-                <Button className="mt-4" size="lg" variant="secondary" block onClick={() => dl("single")} loading={busy === "single"} disabled={busy !== null}>
-                  <Download className="size-5" aria-hidden />
-                  PDF unitaire
-                </Button>
-              </div>
+              <ul className="mt-3 space-y-3">
+                {(data.parts ?? []).map((p) => (
+                  <li key={p.part} className="rounded-3xl border border-line bg-surface p-4 sm:p-5">
+                    <p className="font-semibold">
+                      {data.parts.length === 1 ? "Tous les tickets" : `Partie ${p.part}`} — N° {nf.format(p.fromSerial)} à {nf.format(p.toSerial)}
+                    </p>
+                    <p className="text-sm text-subtle">
+                      {nf.format(p.count)} tickets · A4 : {nf.format(Math.ceil(p.count / 2))} pages
+                    </p>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <Button size="lg" onClick={() => dl("a4", p.part)} loading={busy === `a4-${p.part}`} disabled={busy !== null || data.downloadsLeft <= 0}>
+                        <FileStack className="size-5" aria-hidden />
+                        PDF A4 · 2 par page
+                      </Button>
+                      <Button size="lg" variant="secondary" onClick={() => dl("single", p.part)} loading={busy === `single-${p.part}`} disabled={busy !== null || data.downloadsLeft <= 0}>
+                        <StretchHorizontal className="size-5 rotate-90" aria-hidden />
+                        Unitaire 9:16 (90 × 160 mm)
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-subtle">Chaque fichier téléchargé compte pour un téléchargement. Les tickets déjà utilisés ou annulés sont exclus.</p>
             </section>
 
             <section className="mt-6 rounded-3xl bg-surface-2 p-5 sm:p-6" aria-labelledby="conseils">

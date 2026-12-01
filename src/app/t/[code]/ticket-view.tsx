@@ -77,7 +77,7 @@ export function TicketView({ params }: { params: Promise<{ code: string }> }) {
       <Shell>
         <ErrorState
           className="mt-10"
-          message={notFound ? "Ce ticket est introuvable. Vérifiez le lien reçu, ou contactez l'organisateur." : (error?.message ?? "Ticket indisponible.")}
+          message={notFound ? "Ticket introuvable. Vérifiez le lien reçu ou contactez l'organisateur." : (error?.message ?? "Ticket indisponible.")}
           onRetry={notFound ? undefined : () => reload()}
         />
       </Shell>

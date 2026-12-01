@@ -1,6 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Trash2 } from "lucide-react";
+import { api, errorMessage } from "@/lib/client/api";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { useToast } from "@/components/ui/toast";
 import { Sparkles } from "lucide-react";
 import type { EventDTO } from "@/types/contracts";
 import { Button } from "@/components/ui/button";
@@ -15,7 +20,24 @@ const nf = new Intl.NumberFormat("fr-FR");
 export function FinalizeDraft({ event, onDone }: { event: EventDTO; onDone: () => void }) {
   const [poster, setPoster] = useState<PosterDraft | null>(null);
   const [replace, setReplace] = useState(!event.ticketBgUrl);
-  const { state, run } = usePublish({ input: null, poster, existingEventId: event.id });
+  const { state, run } = usePublish({ input: null, poster, existingEventId: event.id, resumePath: `/evenements/${event.id}` });
+  const router = useRouter();
+  const toast = useToast();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  async function doDelete() {
+    setDeleting(true);
+    try {
+      await api(`/api/events/${event.id}`, { method: "DELETE" });
+      toast.success("Brouillon supprimé.");
+      router.replace("/tableau-de-bord");
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  }
   const planned = event.ticketTypes.reduce((s, t) => s + t.quantity, 0);
   const types = event.ticketTypes.map((t) => ({ key: t.id, name: t.name, kind: t.kind, price: t.price, color: t.color }));
   const bgUrl = poster?.backgroundUrl ?? event.ticketBgUrl ?? "";
@@ -49,7 +71,27 @@ export function FinalizeDraft({ event, onDone }: { event: EventDTO; onDone: () =
         <Sparkles className="size-5" aria-hidden />
         Générer {nf.format(planned)} tickets
       </Button>
-      <PublishScreen state={state} planned={planned} backgroundUrl={bgUrl} onRetry={() => state.status === "error" && run(state.step)} onFinish={onDone} />
+      <Button variant="ghost" block className="mt-3 text-danger" onClick={() => setConfirmDelete(true)} disabled={state.status === "running"}>
+        <Trash2 className="size-5" aria-hidden />
+        Supprimer le brouillon
+      </Button>
+      <ConfirmDialog
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={doDelete}
+        loading={deleting}
+        title="Supprimer ce brouillon ?"
+        description="L'événement, ses catégories et son affiche seront supprimés. Aucun ticket n'a encore été généré."
+        confirmLabel="Supprimer le brouillon"
+      />
+      <PublishScreen
+        state={state}
+        planned={planned}
+        backgroundUrl={bgUrl}
+        onRetry={() => state.status === "error" && run(state.step)}
+        onFinish={onDone}
+        resumePath={`/evenements/${event.id}`}
+      />
     </Card>
   );
 }

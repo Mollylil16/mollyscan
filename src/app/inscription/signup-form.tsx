@@ -29,7 +29,7 @@ export function SignupForm() {
     const er: Errors = {};
     if (values.fullName.trim().length < 2) er.fullName = "Indiquez votre nom complet.";
     const digits = values.phone.replace(/\D/g, "");
-    if (digits.length < 8) er.phone = "Indiquez un numéro valide, par exemple 77 123 45 67.";
+    if (digits.length < 8) er.phone = "Indiquez un numéro valide, par exemple 07 00 00 00 00.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) er.email = "Indiquez une adresse e-mail valide.";
     if (values.password.length < 8) er.password = "Au moins 8 caractères.";
     return er;
@@ -118,8 +118,8 @@ export function SignupForm() {
         type="tel"
         inputMode="tel"
         autoComplete="tel"
-        placeholder="77 123 45 67"
-        hint="Indicatif +221 ajouté si vous l'omettez."
+        placeholder="07 00 00 00 00"
+        hint="Indicatif +225 ajouté si vous l'omettez."
         value={values.phone}
         onChange={set("phone")}
         error={errors.phone}

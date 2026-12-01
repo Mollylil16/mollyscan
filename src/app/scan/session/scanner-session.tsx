@@ -16,7 +16,8 @@ import {
   VolumeX,
   WifiOff,
 } from "lucide-react";
-import type { ScanResponseDTO, ScannerSessionDTO } from "@/types/contracts";
+import type { ScanInput, ScanResponseDTO, ScanSource, ScannerSessionDTO } from "@/types/contracts";
+import { uuid } from "@/lib/client/ids";
 import { api, ApiClientError } from "@/lib/client/api";
 import { playFeedback, unlockAudio, type FeedbackKind } from "@/lib/client/feedback";
 import { useOnline, useVisiblePolling } from "@/lib/client/hooks";
@@ -71,7 +72,6 @@ export function ScannerSession() {
   const scannerRef = useRef<ScannerHandle | null>(null);
   const busy = useRef(false);
   const seen = useRef(new Map<string, number>());
-  const retryable = useRef(new Set<string>());
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const displaySeq = useRef(0);
   const soundRef = useRef(sound);
@@ -142,23 +142,35 @@ export function ScannerSession() {
   );
 
   // ------------------------------------------------------------ validation d'un scan
+  /**
+   * Charges utiles dont la dernière requête a échoué (réseau / serveur) → attemptId à renvoyer à
+   * l'identique au prochain essai. Le serveur seul décide si ce rejeu correspond à une validation
+   * déjà faite (replayed) : le client n'affiche vert QUE si le serveur répond « ok ».
+   */
+  const pendingAttempts = useRef(new Map<string, string>());
+
   const process = useCallback(
-    async (payload: string) => {
+    async (payload: string, source: ScanSource) => {
       busy.current = true;
+      const attemptId = pendingAttempts.current.get(payload) ?? uuid();
       setDisplay({ kind: "pending", id: ++displaySeq.current });
       try {
-        const res = await api<ScanResponseDTO>("/api/scanner/scan", { body: { payload }, timeoutMs: 9000 });
+        const body: ScanInput = { payload, source, attemptId };
+        const res = await api<ScanResponseDTO>("/api/scanner/scan", { body, timeoutMs: 9000 });
+        // réponse définitive : la prochaine lecture de ce QR sera une nouvelle tentative
+        pendingAttempts.current.delete(payload);
         setProgress(res.progress);
         playFeedback(feedbackFor(res), soundRef.current);
-        show({ kind: "result", res }, res.result === "ok" ? SHOW_MS.ok : SHOW_MS.error);
+        show({ kind: "result", res, manual: source === "manual" }, res.result === "ok" ? SHOW_MS.ok : SHOW_MS.error);
       } catch (e) {
-        if (e instanceof ApiClientError && e.status === 401) {
+        if (e instanceof ApiClientError && (e.status === 401 || e.status === 403)) {
           busy.current = false;
           setDisplay(null);
           return expired();
         }
-        // la requête a échoué : on n'affiche JAMAIS « valide », et ce QR pourra être rescanné tout de suite
-        retryable.current.add(payload);
+        // la requête a échoué : on n'affiche JAMAIS « valide » ; le nouvel essai réutilisera ce même attemptId
+        pendingAttempts.current.set(payload, attemptId);
+        if (pendingAttempts.current.size > 200) pendingAttempts.current.clear();
         playFeedback("neutral", soundRef.current);
         if (e instanceof ApiClientError && e.isNetwork) show({ kind: "network" }, SHOW_MS.network);
         else show({ kind: "server", message: e instanceof ApiClientError ? e.message : "Erreur inattendue." }, SHOW_MS.network);
@@ -172,16 +184,16 @@ export function ScannerSession() {
       const payload = raw.trim();
       if (!payload) return;
       const now = Date.now();
-      const isRetry = retryable.current.has(payload);
+      const isRetry = pendingAttempts.current.has(payload);
       const prev = seen.current.get(payload);
       // fenêtre glissante : tant que le même QR reste devant la caméra, on l'ignore
+      // (sauf s'il attend un nouvel essai après une erreur)
       if (!isRetry) seen.current.set(payload, now);
       if (busy.current) return;
       if (!isRetry && prev !== undefined && now - prev < DEDUPE_MS) return;
-      retryable.current.delete(payload);
       seen.current.set(payload, now);
       if (seen.current.size > 500) seen.current.clear();
-      void process(payload);
+      void process(payload, "camera");
     },
     [process],
   );
@@ -191,15 +203,33 @@ export function ScannerSession() {
   }, [onDecode]);
 
   // ------------------------------------------------------------ caméra
+  /** coupe toutes les pistes encore attachées à un <video> (qr-scanner peut en laisser en cas de course) */
+  function releaseVideo(video: HTMLVideoElement | null) {
+    if (!video) return;
+    const stream = video.srcObject as MediaStream | null;
+    stream?.getTracks().forEach((t) => t.stop());
+    video.srcObject = null;
+  }
+
+  // chaque (re)montage de la caméra utilise un <video> neuf (clé) : aucune instance précédente ne peut le reprendre
+  const camKey = `${tab}-${started}-${camRetry}`;
+
   useEffect(() => {
     if (!started || tab !== "scan") return;
     const video = videoRef.current;
     if (!video) return;
     let cancelled = false;
     let handle: ScannerHandle | null = null;
+    // par sécurité : détruit une instance qui aurait survécu
+    scannerRef.current?.destroy();
+    scannerRef.current = null;
     createScanner(video, (d) => onDecodeRef.current(d))
       .then(async (h) => {
-        if (cancelled) return h.destroy();
+        if (cancelled) {
+          h.destroy();
+          releaseVideo(video);
+          return;
+        }
         handle = h;
         scannerRef.current = h;
         await h.start();
@@ -214,7 +244,8 @@ export function ScannerSession() {
     return () => {
       cancelled = true;
       handle?.destroy();
-      scannerRef.current = null;
+      if (scannerRef.current === handle) scannerRef.current = null;
+      releaseVideo(video);
       setCamReady(false);
       setFlashOn(false);
     };
@@ -343,6 +374,7 @@ export function ScannerSession() {
       <div className="relative -mt-24 flex-1 overflow-hidden">
         {/* caméra (montée en permanence, active seulement sur l'onglet Scanner) */}
         <video
+          key={camKey}
           ref={videoRef}
           className={cn("absolute inset-0 size-full object-cover", tab !== "scan" && "hidden")}
           playsInline
@@ -416,9 +448,9 @@ export function ScannerSession() {
 
         {tab !== "scan" && (
           <div className="force-dark absolute inset-0 overflow-y-auto bg-bg pt-24 text-fg">
-            {tab === "manual" && <ManualPanel busy={display?.kind === "pending"} onSubmit={(c) => !busy.current && void process(c)} />}
+            {tab === "manual" && <ManualPanel busy={display?.kind === "pending"} onSubmit={(c) => !busy.current && void process(c, "manual")} />}
             {tab === "history" && <HistoryPanel />}
-            {tab === "sell" && canSell && <SellPanel session={session} onSold={() => void loadSession()} />}
+            {tab === "sell" && canSell && <SellPanel session={session} onSold={() => void loadSession()} onExpired={expired} />}
           </div>
         )}
       </div>

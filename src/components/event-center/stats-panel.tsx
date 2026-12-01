@@ -36,7 +36,7 @@ export function StatsPanel({ eventId }: { eventId: string }) {
   const pct = s.totalIssued ? Math.round((s.totalScanned / s.totalIssued) * 100) : 0;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
       <Card className="lg:col-span-2">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

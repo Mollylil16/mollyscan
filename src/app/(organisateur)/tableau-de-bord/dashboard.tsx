@@ -26,22 +26,22 @@ function EventCard({ ev, index }: { ev: EventListItem; index: number }) {
           {ev.ticketBgUrl || ev.posterUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- URL signée Supabase de courte durée
             <img
-              src={(ev.posterUrl ?? ev.ticketBgUrl)!}
+              src={(ev.ticketBgUrl ?? ev.posterUrl)!}
               alt=""
               loading="lazy"
               decoding="async"
-              className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              className="size-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="flex size-full items-center justify-center bg-signature opacity-60">
               <Ticket className="size-8 text-white" aria-hidden />
             </div>
           )}
-          <div className="absolute left-2 top-2">
-            {ev.status === "draft" ? <Badge tone="warn">Brouillon</Badge> : <Badge tone="ok">Tickets prêts</Badge>}
-          </div>
         </div>
         <div className="flex min-w-0 flex-1 flex-col py-1 sm:py-0">
+          <div className="mb-2">
+            {ev.status === "draft" ? <Badge tone="warn">Brouillon</Badge> : <Badge tone="ok">Tickets prêts</Badge>}
+          </div>
           <h2 className="line-clamp-2 font-display text-lg font-bold leading-tight">{ev.name}</h2>
           <p className="mt-2 flex items-center gap-1.5 text-sm text-muted">
             <CalendarDays className="size-4 shrink-0" aria-hidden />
@@ -84,10 +84,12 @@ export function Dashboard() {
           <p className="mt-1 text-muted">Créez, imprimez et suivez les entrées en direct.</p>
         </div>
         {events.length > 0 && (
-          <ButtonLink href="/evenements/nouveau" size="lg" className="hidden sm:inline-flex">
-            <Plus className="size-5" aria-hidden />
-            Créer un événement
-          </ButtonLink>
+          <span className="hidden sm:block">
+            <ButtonLink href="/evenements/nouveau" size="lg">
+              <Plus className="size-5" aria-hidden />
+              Créer un événement
+            </ButtonLink>
+          </span>
         )}
       </div>
 
