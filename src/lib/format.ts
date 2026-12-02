@@ -47,3 +47,4 @@ export const MAX_PRINT_DOWNLOADS = 5;
 export function formatLocalPhone(digits: string): string {
   return digits.replace(/\D/g, "").replace(/(\d{2})(?=\d)/g, "$1 ").trim();
 }
+export const ORDER_TTL_HOURS = 24;

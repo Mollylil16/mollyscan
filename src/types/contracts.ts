@@ -10,7 +10,7 @@ export type ApiError = { error: { code: string; message: string } };
 
 export type TicketKind = "paid" | "invite";
 export type TicketStatus = "valid" | "used" | "void";
-export type TicketOrigin = "batch" | "resale";
+export type TicketOrigin = "batch" | "resale" | "online";
 export type EventStatus = "draft" | "published";
 export type ScanResultCode = "ok" | "already_used" | "invalid" | "wrong_event" | "void";
 export type PaymentMethod = "wave" | "cash";
@@ -22,7 +22,10 @@ export interface TicketTypeDTO {
   kind: TicketKind;
   /** null pour les invitations */
   price: number | null;
+  /** billets IMPRIMÉS (lot) */
   quantity: number;
+  /** quota vendu en ligne, en plus des imprimés (0 = pas de vente en ligne ; toujours 0 pour invite) */
+  onlineQuantity?: number;
   color: string; // hex, ex. "#7C5CFF"
   sort: number;
 }
@@ -39,6 +42,11 @@ export interface EventDTO {
   /** Numéro Wave qui reçoit les paiements de la revente (format local affichable, ex. "0705019509").
    *  null => numéro par défaut de la plateforme (DEFAULT_WAVE_NUMBER). */
   waveNumber?: string | null;
+  /** vente en ligne activée ; page publique /e/:slug */
+  onlineSalesEnabled?: boolean;
+  slug?: string;
+  /** commandes en ligne en attente de validation */
+  pendingOrders?: number;
   /** URLs signées (courte durée) ou null si pas encore d'affiche */
   posterUrl: string | null;
   ticketBgUrl: string | null;
@@ -120,7 +128,8 @@ export interface CreateEventInput {
     name: string; // 1..40
     kind: TicketKind;
     price: number | null; // entier > 0 si paid, null si invite
-    quantity: number; // 1..5000 ; total événement <= 10000
+    quantity: number; // 1..5000 ; total événement <= 10000 (imprimés)
+    onlineQuantity?: number; // 0..5000, paid uniquement
     color?: string;
   }[];
 }
@@ -277,4 +286,84 @@ export interface PublicTicketDTO {
   color: string;
   buyerName: string | null;
   event: { name: string; venue: string; startsAt: string; ticketBgUrl: string | null };
+}
+
+// ---------- Vente en ligne (paiement Wave manuel vérifié par l'organisateur) ----------
+// Chaque catégorie payante a un quota « en ligne » séparé des billets imprimés (TicketTypeDTO.onlineQuantity).
+// Les billets en ligne sont créés (origin "online") à la CONFIRMATION de la commande par l'organisateur.
+// Les commandes en attente réservent le quota ; une commande non confirmée expire après ORDER_TTL_HOURS.
+
+export type OrderStatus = "pending" | "confirmed" | "rejected" | "expired";
+
+export interface OnlineTypeDTO {
+  id: string;
+  name: string;
+  price: number;
+  color: string;
+  /** places en ligne restantes (quota - confirmées - en attente non expirées) */
+  remaining: number;
+}
+
+// GET /api/public/events/:slug -> PublicEventDTO   (404 si vente en ligne désactivée ou événement passé)
+export interface PublicEventDTO {
+  slug: string;
+  name: string;
+  venue: string;
+  startsAt: string;
+  description: string | null;
+  posterUrl: string | null;
+  ticketBgUrl: string | null;
+  /** numéro Wave à payer (événement sinon DEFAULT_WAVE_NUMBER) */
+  waveNumber: string;
+  types: OnlineTypeDTO[];
+}
+
+// POST /api/public/events/:slug/orders -> { order: PublicOrderDTO }  (201 ; 409 quota épuisé / réf. Wave déjà utilisée ; 429)
+export interface CreateOrderInput {
+  ticketTypeId: string;
+  quantity: number; // 1..10
+  buyerName: string; // 2..120
+  buyerPhone: string; // WhatsApp, normalisé 225 par défaut
+  waveRef: string; // référence de transaction Wave, normalisée serveur (même règle que la revente)
+  /** UUID client : rejouer renvoie la même commande */
+  idempotencyKey?: string;
+}
+
+// GET /api/public/orders/:token -> { order: PublicOrderDTO }  (token secret de 32 octets, seule clé d'accès)
+export interface PublicOrderDTO {
+  token: string;
+  status: OrderStatus;
+  createdAt: string;
+  event: { name: string; venue: string; startsAt: string; ticketBgUrl: string | null };
+  typeName: string;
+  quantity: number;
+  amount: number;
+  buyerName: string;
+  /** vide tant que la commande n'est pas confirmée */
+  tickets: { code: string; serial: number; qrPayload: string; status: TicketStatus }[];
+}
+
+// Organisateur
+// GET  /api/events/:id/orders?status=pending|confirmed|rejected|expired -> { items: OrderDTO[] }
+// POST /api/events/:id/orders/:orderId/confirm -> { order: OrderDTO; whatsappUrl: string }  (crée les billets ; idempotent)
+// POST /api/events/:id/orders/:orderId/reject  -> { order: OrderDTO }
+// PATCH /api/events/:id/online  -> { event: EventDTO }   (activer/désactiver, quotas en ligne, modifiable après publication)
+export interface OrderDTO {
+  id: string;
+  status: OrderStatus;
+  createdAt: string;
+  decidedAt: string | null;
+  typeName: string;
+  quantity: number;
+  amount: number;
+  waveRef: string;
+  buyerName: string;
+  buyerPhone: string;
+  /** URL publique de la commande (/commande/:token) à renvoyer à l'acheteur */
+  orderUrl: string;
+}
+export interface UpdateOnlineSalesInput {
+  enabled: boolean;
+  /** quotas en ligne par catégorie payante (0..5000) ; ne peut pas descendre sous le nombre déjà vendu/réservé */
+  quotas: { ticketTypeId: string; onlineQuantity: number }[];
 }

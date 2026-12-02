@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const maxDuration = 60;
 
 const STATUS_FR = { valid: "Valide", used: "Utilisé", void: "Annulé" } as const;
-const ORIGIN_FR = { batch: "Lot", resale: "Revente" } as const;
+const ORIGIN_FR = { batch: "Lot", resale: "Revente", online: "En ligne" } as const;
 const KIND_FR = { paid: "Payant", invite: "Invitation" } as const;
 
 // GET /api/events/:id/export.csv -> text/csv (tickets + statut), Excel FR
