@@ -105,7 +105,8 @@ export async function loadOnlineTypes(eventId: string, eventBgPath: string | nul
       name: t.name,
       price: t.price as number,
       color: t.color,
-      remaining: remaining.get(t.id) ?? 0,
+      // Le vrai stock n'est jamais exposé au public : plafonné à 10 (= quantité max par commande).
+      remaining: Math.min(10, remaining.get(t.id) ?? 0),
       ticketBgUrl: bg ? (urls.get(bg) ?? null) : null,
       bgAspect: t.ticket_bg_path ? aspectOf(t) : null,
     };

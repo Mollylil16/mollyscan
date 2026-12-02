@@ -174,9 +174,7 @@ export function ShopView({ params }: { params: Promise<{ slug: string }> }) {
                         )}
                         <span className="min-w-0 flex-1">
                           <span className="line-clamp-2 block font-semibold leading-tight">{t.name}</span>
-                          <span className={cn("block text-sm", soldOut ? "text-danger" : t.remaining <= 10 ? "text-warn" : "text-muted")}>
-                            {soldOut ? "Complet" : t.remaining <= 10 ? `Plus que ${t.remaining} place${t.remaining > 1 ? "s" : ""}` : `${t.remaining} places`}
-                          </span>
+                          {soldOut && <span className="block text-sm text-danger">Complet</span>}
                         </span>
                         <span className="font-display text-lg font-bold tabular">{formatFCFA(t.price)}</span>
                       </button>

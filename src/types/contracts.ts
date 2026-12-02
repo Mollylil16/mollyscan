@@ -323,7 +323,7 @@ export interface OnlineTypeDTO {
   name: string;
   price: number;
   color: string;
-  /** places en ligne restantes (quota - confirmées - en attente non expirées) */
+  /** places commandables, PLAFONNÉ à 10 : le vrai stock n'est jamais exposé au public ; 0 = complet */
   remaining: number;
   /** fond de la catégorie s'il a sa créa, sinon celui de l'événement */
   ticketBgUrl?: string | null;
