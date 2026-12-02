@@ -50,6 +50,9 @@ export interface EventDTO {
   /** vente en ligne activée ; page publique /e/:slug */
   onlineSalesEnabled?: boolean;
   slug?: string;
+  /** visible dans la vitrine publique MollyScan (sinon accessible seulement par lien) */
+  listed?: boolean;
+  city?: string | null;
   /** commandes en ligne en attente de validation */
   pendingOrders?: number;
   /** URLs signées (courte durée) ou null si pas encore d'affiche */
@@ -131,6 +134,10 @@ export interface CreateEventInput {
   waveNumber?: string | null;
   /** UUID généré par l'assistant : rejouer la création avec la même clé renvoie le même brouillon (pas de doublon) */
   clientRef?: string;
+  /** ville (filtre de la vitrine), <= 60 */
+  city?: string | null;
+  /** afficher dans la vitrine publique (défaut true) */
+  listed?: boolean;
   ticketTypes: {
     name: string; // 1..40
     kind: TicketKind;
@@ -335,6 +342,8 @@ export interface PublicEventDTO {
   /** numéro Wave à payer (événement sinon DEFAULT_WAVE_NUMBER) */
   waveNumber: string;
   types: OnlineTypeDTO[];
+  organizer?: OrganizerCardDTO;
+  city?: string | null;
 }
 
 // POST /api/public/events/:slug/orders -> { order: PublicOrderDTO }  (201 ; 409 quota épuisé / réf. Wave déjà utilisée ; 429)
@@ -384,6 +393,65 @@ export interface OrderDTO {
 }
 export interface UpdateOnlineSalesInput {
   enabled: boolean;
+  /** afficher dans la vitrine publique ; absent => inchangé */
+  listed?: boolean;
   /** quotas en ligne par catégorie payante (0..5000) ; ne peut pas descendre sous le nombre déjà vendu/réservé */
   quotas: { ticketTypeId: string; onlineQuantity: number }[];
+}
+
+// ---------- Vitrine publique : catalogue des événements + pages des structures ----------
+// Un événement apparaît dans la vitrine si : publié, vente en ligne activée, listed = true, pas encore commencé
+// (la section « passés » d'une structure montre aussi les événements terminés listés).
+
+export interface OrganizerLinks {
+  facebook?: string | null;
+  instagram?: string | null;
+  tiktok?: string | null;
+  whatsapp?: string | null; // numéro, chiffres uniquement
+  website?: string | null;
+}
+
+export interface OrganizerCardDTO {
+  slug: string;
+  name: string; // org_name sinon full_name
+  logoUrl: string | null;
+}
+
+export interface PublicEventCardDTO {
+  slug: string;
+  name: string;
+  venue: string;
+  city: string | null;
+  startsAt: string;
+  posterUrl: string | null;
+  /** plus petit prix en ligne disponible, null si aucun */
+  fromPrice: number | null;
+  soldOut: boolean;
+  organizer: OrganizerCardDTO;
+}
+
+// GET /api/public/catalog?q=&city=&when=all|weekend|month&cursor= -> { items: PublicEventCardDTO[]; nextCursor: string | null; cities: string[] }
+// GET /api/public/organizers/:slug -> { organizer: OrganizerPublicDTO; upcoming: PublicEventCardDTO[]; past: PublicEventCardDTO[] }
+export interface OrganizerPublicDTO extends OrganizerCardDTO {
+  bio: string | null;
+  city: string | null;
+  links: OrganizerLinks;
+}
+
+// Profil public de l'organisateur connecté
+// GET   /api/me/profile -> { profile: OrganizerProfileDTO }
+// PATCH /api/me/profile -> { profile: OrganizerProfileDTO }
+// Logo : upload Storage `${uid}/profile/logo-<horodatage>.(png|jpg)` (carré, ≤ 512 px, JPEG/PNG) puis PATCH { logoPath }.
+export interface OrganizerProfileDTO extends OrganizerPublicDTO {
+  /** URL publique complète de la page structure (/o/:slug) */
+  publicUrl: string;
+}
+export interface UpdateProfileInput {
+  publicName?: string | null; // 2..80 ; null => org_name/full_name
+  bio?: string | null; // <= 500
+  city?: string | null; // <= 60
+  links?: OrganizerLinks;
+  logoPath?: string | null; // null => retirer le logo
+  /** slug personnalisé 3..40 [a-z0-9-], unique */
+  slug?: string;
 }
