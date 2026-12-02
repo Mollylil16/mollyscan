@@ -89,7 +89,7 @@ function WizardInner() {
   // l'affiche n'est pas conservée (trop lourde) : si besoin, on la redemande
   const [step, setStep] = useState(() => Math.min(saved?.step ?? 0, 2));
   const [dir, setDir] = useState(1);
-  const [info, setInfo] = useState<InfoDraft>(() => saved?.info ?? initialInfo);
+  const [info, setInfo] = useState<InfoDraft>(() => ({ ...initialInfo, ...saved?.info }));
   const [tickets, setTickets] = useState<TicketsDraft>(() =>
     saved?.tickets
       ? { ...initialTickets(), ...saved.tickets, categories: saved.tickets.categories.map((c) => ({ ...c, online: c.online ?? "" })) }

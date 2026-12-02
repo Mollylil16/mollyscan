@@ -53,6 +53,13 @@ export const POST = handle(async (req: NextRequest) => {
     p_types: ticketTypesToRows(input.ticketTypes),
   });
   if (error) dbError("events:create", error);
+  if (input.city !== undefined || input.listed !== undefined) {
+    const { error: showcaseError } = await admin()
+      .from("events")
+      .update({ ...(input.city !== undefined ? { city: input.city } : {}), ...(input.listed !== undefined ? { listed: input.listed } : {}) })
+      .eq("id", eventId as string);
+    if (showcaseError) dbError("events:create:showcase", showcaseError);
+  }
 
   const { data: row, error: readError } = await admin()
     .from("events")

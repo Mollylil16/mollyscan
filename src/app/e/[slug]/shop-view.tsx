@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { cn } from "@/components/ui/cn";
+import { OrganizerChip } from "@/components/catalog/event-card";
 import { creaOf } from "@/components/event-wizard/creative-picker";
 import { useToast } from "@/components/ui/toast";
 
@@ -136,8 +137,9 @@ export function ShopView({ params }: { params: Promise<{ slug: string }> }) {
               <CalendarDays className="size-5 shrink-0" aria-hidden /> {formatEventDate(ev.startsAt)}
             </p>
             <p className="mt-1 flex items-center gap-2 text-muted">
-              <MapPin className="size-5 shrink-0" aria-hidden /> {ev.venue}
+              <MapPin className="size-5 shrink-0" aria-hidden /> {[ev.venue, ev.city].filter(Boolean).join(" · ")}
             </p>
+            {ev.organizer && <OrganizerChip o={ev.organizer} className="mt-2" />}
             {ev.description && <p className="mt-4 whitespace-pre-line leading-relaxed text-fg/90">{ev.description}</p>}
 
             <section className="mt-8" aria-labelledby="billets">

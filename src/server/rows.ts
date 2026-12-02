@@ -31,11 +31,14 @@ export interface EventRow {
   online_sales_enabled: boolean;
   /** identifiant public de la page de vente /e/:slug */
   slug: string;
+  city: string | null;
+  /** affiché dans la vitrine publique */
+  listed: boolean;
   created_at: string;
 }
 
 export const EVENT_COLUMNS =
-  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, online_sales_enabled, slug, created_at";
+  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, online_sales_enabled, slug, city, listed, created_at";
 
 export interface TicketTypeRow {
   id: string;

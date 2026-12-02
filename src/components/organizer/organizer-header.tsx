@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut } from "lucide-react";
+import Link from "next/link";
+import { LogOut, Store } from "lucide-react";
 import { Logo } from "@/components/brand";
 import { IconButton } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -38,6 +39,14 @@ export function OrganizerHeader() {
         <Logo href="/tableau-de-bord" />
         <div className="flex min-w-0 items-center gap-1">
           {name && <span className="mr-2 hidden max-w-[220px] truncate text-sm text-muted sm:block">{name}</span>}
+          <Link
+            href="/tableau-de-bord/profil"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg"
+          >
+            <Store className="size-5" aria-hidden />
+            <span className="hidden sm:inline">Ma page publique</span>
+            <span className="sr-only sm:hidden">Ma page publique</span>
+          </Link>
           <ThemeToggle />
           <IconButton label="Se déconnecter" onClick={logout}>
             <LogOut className="size-5" aria-hidden />

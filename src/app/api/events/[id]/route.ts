@@ -32,6 +32,8 @@ export const PATCH = handle(async (req: NextRequest, ctx: Ctx) => {
   if (input.allowResale !== undefined) patch.allow_resale = input.allowResale;
   if (input.resaleLimit !== undefined) patch.resale_limit = input.resaleLimit;
   if (input.waveNumber !== undefined) patch.wave_number = input.waveNumber;
+  if (input.city !== undefined) patch.city = input.city;
+  if (input.listed !== undefined) patch.listed = input.listed;
 
   let row = event;
   if (Object.keys(patch).length) {

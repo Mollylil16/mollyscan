@@ -36,6 +36,7 @@ export function StepInfos({
         maxLength={160}
         required
       />
+      <TextField label="Ville" optional placeholder="Abidjan" value={value.city} onChange={set("city")} error={errors.city} maxLength={60} autoComplete="address-level2" />
       <div className="grid grid-cols-[1.4fr_1fr] gap-3">
         <TextField label="Date" type="date" value={value.date} onChange={set("date")} error={errors.date} required />
         <TextField label="Heure" type="time" value={value.time} onChange={set("time")} error={errors.time} required />

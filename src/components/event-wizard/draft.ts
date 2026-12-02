@@ -2,7 +2,7 @@ import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
 import { DEFAULT_WAVE_NUMBER } from "@/lib/format";
 import type { CreateEventInput, TicketKind } from "@/types/contracts";
 
-export type InfoDraft = { name: string; venue: string; date: string; time: string; description: string };
+export type InfoDraft = { name: string; venue: string; city: string; date: string; time: string; description: string };
 
 export type CategoryDraft = {
   key: string;
@@ -24,6 +24,8 @@ export type TicketsDraft = {
   waveNumber: string;
   /** vente en ligne sur la page publique /e/:slug */
   onlineEnabled: boolean;
+  /** visible dans la vitrine publique MollyScan (/evenements) */
+  listed: boolean;
 };
 
 export type PosterDraft = {
@@ -76,10 +78,11 @@ export function initialTickets(): TicketsDraft {
     resaleLimit: "",
     waveNumber: DEFAULT_WAVE_NUMBER,
     onlineEnabled: false,
+    listed: true,
   };
 }
 
-export const initialInfo: InfoDraft = { name: "", venue: "", date: "", time: "21:00", description: "" };
+export const initialInfo: InfoDraft = { name: "", venue: "", city: "", date: "", time: "21:00", description: "" };
 
 export function totalTickets(cats: CategoryDraft[]): number {
   return cats.reduce((s, c) => s + (Number.isFinite(c.quantity) ? c.quantity : 0), 0);
@@ -123,6 +126,7 @@ export function validateInfo(info: InfoDraft): InfoErrors {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(info.date)) e.date = "Choisissez la date.";
   if (!/^\d{2}:\d{2}$/.test(info.time)) e.time = "Choisissez l'heure.";
   if (info.description.length > 2000) e.description = "2 000 caractères maximum.";
+  if (info.city.trim().length > 60) e.city = "60 caractères maximum.";
   return e;
 }
 
@@ -169,6 +173,8 @@ export function toCreateInput(info: InfoDraft, t: TicketsDraft, clientRef?: stri
     waveNumber: t.allowResale || t.onlineEnabled ? t.waveNumber : null,
     name: info.name.trim(),
     venue: info.venue.trim(),
+    city: info.city.trim() || null,
+    listed: t.onlineEnabled && t.listed,
     startsAt: toStartsAt(info),
     description: info.description.trim() || null,
     allowResale: t.allowResale,

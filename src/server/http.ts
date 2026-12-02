@@ -25,6 +25,8 @@ export const notFound = (message = "Introuvable.", code = "not_found") => new Ht
 export const conflict = (message: string, code = "conflict") => new HttpError(409, code, message);
 
 const NO_STORE = { "Cache-Control": "no-store" };
+/** Lecture publique de la vitrine : cache CDN court (les URLs signées restent valables 1 h). */
+export const PUBLIC_CACHE = { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" };
 
 export function json<T>(data: T, init?: { status?: number; headers?: Record<string, string> }): Response {
   return Response.json(data, { status: init?.status ?? 200, headers: { ...NO_STORE, ...init?.headers } });

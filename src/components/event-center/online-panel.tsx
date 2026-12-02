@@ -25,6 +25,7 @@ function Settings({ event, onSaved }: { event: EventDTO; onSaved: () => void }) 
   const toast = useToast();
   const paid = event.ticketTypes.filter((t) => t.kind === "paid");
   const [enabled, setEnabled] = useState(!!event.onlineSalesEnabled);
+  const [listed, setListed] = useState(event.listed ?? true);
   const [quotas, setQuotas] = useState<Record<string, string>>(() => Object.fromEntries(paid.map((t) => [t.id, String(t.onlineQuantity ?? 0)])));
   const [saving, setSaving] = useState(false);
   const url = event.slug ? appUrl(`/e/${event.slug}`) : null;
@@ -32,6 +33,7 @@ function Settings({ event, onSaved }: { event: EventDTO; onSaved: () => void }) 
   async function save() {
     const body: UpdateOnlineSalesInput = {
       enabled,
+      listed,
       quotas: paid.map((t) => ({ ticketTypeId: t.id, onlineQuantity: parseInt(quotas[t.id] || "0", 10) || 0 })),
     };
     if (enabled && body.quotas.every((q) => q.onlineQuantity === 0)) return toast.error("Indiquez au moins un quota en ligne supérieur à 0.");
@@ -70,6 +72,13 @@ function Settings({ event, onSaved }: { event: EventDTO; onSaved: () => void }) 
       )}
       <div className="mt-5 border-t border-line pt-4">
         <Switch checked={enabled} onChange={setEnabled} label="Vente en ligne activée" description="Page publique, paiement Wave vérifié par vous." />
+        <Switch
+          checked={listed}
+          onChange={setListed}
+          disabled={!enabled}
+          label="Afficher dans la vitrine MollyScan"
+          description="Liste publique des événements à venir (/evenements)."
+        />
         {paid.length === 0 ? (
           <p className="mt-3 text-sm text-subtle">Aucune catégorie payante : la vente en ligne n&apos;est pas possible.</p>
         ) : (

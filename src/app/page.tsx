@@ -16,6 +16,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { HeroTicket } from "@/components/landing/hero-ticket";
 import { Reveal } from "@/components/landing/reveal";
+import { UpcomingEvents } from "@/components/landing/upcoming-events";
 
 /** QR de démonstration calculé au rendu serveur : la page d'accueil n'embarque pas la bibliothèque QR. */
 function demoQr(): { path: string; size: number } {
@@ -68,13 +69,16 @@ export default function Home() {
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <Logo href={null} />
         <nav className="flex items-center gap-1 sm:gap-2" aria-label="Accès">
+          <ButtonLink href="/evenements" variant="ghost" size="sm" className="min-h-11">
+            Événements
+          </ButtonLink>
           <span className="hidden sm:block">
             <ButtonLink href="/scan" variant="ghost" size="sm">
               <ScanLine className="size-4" aria-hidden />
               Je suis scanneur
             </ButtonLink>
           </span>
-          <ButtonLink href="/connexion" variant="secondary" size="md">
+          <ButtonLink href="/connexion" variant="secondary" size="sm" className="min-h-11">
             Connexion
           </ButtonLink>
         </nav>
@@ -109,6 +113,8 @@ export default function Home() {
           </div>
           <HeroTicket qrPath={qr.path} qrSize={qr.size} />
         </section>
+
+        <UpcomingEvents />
 
         {/* 3 TEMPS */}
         <section className="border-t border-line bg-surface/40 py-20" aria-labelledby="temps">

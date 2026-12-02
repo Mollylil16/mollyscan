@@ -72,6 +72,8 @@ const eventFields = {
   allowResale: z.boolean(),
   resaleLimit: z.number().int().min(0).max(100_000).nullable().optional(),
   waveNumber: waveNumberInput,
+  city: optionalText(60),
+  listed: z.boolean().optional(),
   ticketTypes: ticketTypesInput,
 };
 
@@ -151,6 +153,8 @@ export function toEventDTO(row: EventRow, types: TicketTypeRow[], urls: Map<stri
     waveNumber: row.wave_number,
     onlineSalesEnabled: row.online_sales_enabled,
     slug: row.slug,
+    city: row.city,
+    listed: row.listed,
     pendingOrders,
     posterUrl: row.poster_path ? (urls.get(row.poster_path) ?? null) : null,
     ticketBgUrl: row.ticket_bg_path ? (urls.get(row.ticket_bg_path) ?? null) : null,

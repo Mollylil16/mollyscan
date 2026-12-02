@@ -359,6 +359,16 @@ export function StepTickets({
           description="Une page publique à partager sur WhatsApp : l'acheteur paie par Wave, vous confirmez, il reçoit ses billets."
         />
         {value.onlineEnabled && (
+          <div className="mt-3">
+            <Switch
+              checked={value.listed}
+              onChange={(v) => onChange({ ...value, listed: v })}
+              label="Afficher dans la vitrine MollyScan"
+              description="Votre événement apparaît dans la liste publique des événements à venir."
+            />
+          </div>
+        )}
+        {value.onlineEnabled && (
           <p className="mt-3 flex items-start gap-2 text-sm text-muted">
             <Globe className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
             Indiquez « Vendus en ligne » dans chaque catégorie payante (quota séparé des billets imprimés).

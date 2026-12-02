@@ -20,6 +20,7 @@ import { conflict, dbError, HttpError, notFound } from "./http";
 import { rateLimit } from "./rate-limit";
 import { EVENT_COLUMNS, type EventRow } from "./rows";
 import { normalizeWaveRef } from "./scanner";
+import { organizerCard } from "./showcase";
 
 /**
  * Vente en ligne, paiement Wave manuel : l'acheteur paie sur le numéro Wave de l'événement, saisit la
@@ -113,7 +114,11 @@ export async function loadOnlineTypes(eventId: string, eventBgPath: string | nul
 
 export async function getPublicEvent(slug: string): Promise<PublicEventDTO> {
   const event = await eventBySlug(slug);
-  const [urls, types] = await Promise.all([signPaths([event.poster_path, event.ticket_bg_path]), loadOnlineTypes(event.id, event.ticket_bg_path)]);
+  const [urls, types, organizer] = await Promise.all([
+    signPaths([event.poster_path, event.ticket_bg_path]),
+    loadOnlineTypes(event.id, event.ticket_bg_path),
+    organizerCard(event.organizer_id),
+  ]);
   return {
     slug: event.slug,
     name: event.name,
@@ -124,6 +129,8 @@ export async function getPublicEvent(slug: string): Promise<PublicEventDTO> {
     ticketBgUrl: event.ticket_bg_path ? (urls.get(event.ticket_bg_path) ?? null) : null,
     waveNumber: event.wave_number ?? DEFAULT_WAVE_NUMBER,
     types,
+    city: event.city,
+    ...(organizer ? { organizer } : {}),
   };
 }
 
