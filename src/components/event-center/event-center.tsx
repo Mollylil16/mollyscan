@@ -2,7 +2,7 @@
 
 import { use, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarDays, History, MapPin, Printer, Radio, ScanLine } from "lucide-react";
+import { ArrowLeft, CalendarDays, Globe, History, MapPin, Printer, Radio, ScanLine } from "lucide-react";
 import type { EventDTO } from "@/types/contracts";
 import { useApi } from "@/lib/client/hooks";
 import { formatEventDate } from "@/lib/format";
@@ -14,10 +14,13 @@ import { ScannersPanel } from "./scanners-panel";
 import { HistoryPanel } from "./history-panel";
 import { FinalizeDraft } from "./finalize-draft";
 import { ReplacePoster } from "./replace-poster";
+import { OnlinePanel } from "./online-panel";
+import { CategoryCreatives } from "./category-creatives";
 
-type Tab = "live" | "print" | "scanners" | "history";
+type Tab = "live" | "online" | "print" | "scanners" | "history";
 const TABS: { id: Tab; label: string; icon: typeof Radio }[] = [
   { id: "live", label: "Direct", icon: Radio },
+  { id: "online", label: "En ligne", icon: Globe },
   { id: "print", label: "Impression", icon: Printer },
   { id: "scanners", label: "Scanneurs", icon: ScanLine },
   { id: "history", label: "Historique", icon: History },
@@ -93,7 +96,7 @@ export function EventCenter({ params }: { params: Promise<{ id: string }> }) {
       ) : (
         <>
           <nav className="sticky top-16 z-30 -mx-4 mt-8 bg-bg/90 px-4 py-2 backdrop-blur sm:mx-0 sm:px-0" aria-label="Sections de l'événement">
-            <ul className="grid grid-cols-4 gap-1 rounded-2xl bg-surface-2 p-1">
+            <ul className="grid grid-cols-5 gap-1 rounded-2xl bg-surface-2 p-1">
               {TABS.map((t) => {
                 const on = t.id === tab;
                 return (
@@ -107,7 +110,15 @@ export function EventCenter({ params }: { params: Promise<{ id: string }> }) {
                         on ? "bg-surface text-fg shadow-sm ring-1 ring-line-strong" : "text-muted hover:text-fg",
                       )}
                     >
-                      <t.icon className="size-4" aria-hidden />
+                      <span className="relative">
+                        <t.icon className="size-4" aria-hidden />
+                        {t.id === "online" && !!ev.pendingOrders && (
+                          <span className="absolute -right-3 -top-2 inline-flex min-w-4 items-center justify-center rounded-full bg-rose px-1 text-[10px] font-bold leading-4 text-white">
+                            {ev.pendingOrders}
+                            <span className="sr-only"> commandes en attente</span>
+                          </span>
+                        )}
+                      </span>
                       {t.label}
                     </button>
                   </li>
@@ -117,7 +128,13 @@ export function EventCenter({ params }: { params: Promise<{ id: string }> }) {
           </nav>
           <div className="mt-6">
             {tab === "live" && <StatsPanel eventId={ev.id} />}
-            {tab === "print" && <PrintPanel event={ev} />}
+            {tab === "online" && <OnlinePanel event={ev} onChanged={() => void reload(true)} />}
+            {tab === "print" && (
+              <div className="grid gap-4">
+                <CategoryCreatives event={ev} onDone={() => void reload(true)} />
+                <PrintPanel event={ev} />
+              </div>
+            )}
             {tab === "scanners" && <ScannersPanel event={ev} />}
             {tab === "history" && <HistoryPanel eventId={ev.id} />}
           </div>

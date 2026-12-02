@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { renderTicket, type RenderTicketOptions } from "@/lib/client/ticket-canvas";
+import { ticketGeometry } from "@/lib/ticket-layout";
 import { cn } from "@/components/ui/cn";
 
 export type TicketCanvasHandle = { canvas: HTMLCanvasElement | null };
@@ -22,7 +23,8 @@ export const TicketCanvas = forwardRef<
     },
   }));
 
-  const { bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale } = opts;
+  const { bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale, bgAspect } = opts;
+  const g = ticketGeometry(bgAspect ?? null);
   const onRenderedRef = useRef(onRendered);
   useEffect(() => {
     onRenderedRef.current = onRendered;
@@ -34,7 +36,7 @@ export const TicketCanvas = forwardRef<
     let cancelled = false;
     // rendu hors écran puis copie : évite un canevas à moitié dessiné
     const off = document.createElement("canvas");
-    renderTicket(off, { bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale })
+    renderTicket(off, { bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale, bgAspect })
       .then(() => {
         if (cancelled) return;
         c.width = off.width;
@@ -49,10 +51,10 @@ export const TicketCanvas = forwardRef<
     return () => {
       cancelled = true;
     };
-  }, [bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale]);
+  }, [bg, eventName, startsAt, venue, typeName, color, price, serial, code, qrPayload, kind, status, scale, bgAspect]);
 
   return (
-    <div className={cn("relative aspect-[16/9] w-full overflow-hidden rounded-[14px] bg-surface-2", className)}>
+    <div className={cn("relative w-full overflow-hidden rounded-[14px] bg-surface-2", className)} style={{ aspectRatio: `${g.w} / ${g.h}` }}>
       {!drawn && <div aria-hidden className="skeleton absolute inset-0" />}
       <canvas
         ref={canvasRef}

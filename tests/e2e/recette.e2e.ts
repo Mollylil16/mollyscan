@@ -15,7 +15,10 @@ import type {
   EventDTO,
   EventStatsDTO,
   PrintInfoDTO,
+  OrderDTO,
   PrintLinkDTO,
+  PublicEventDTO,
+  PublicOrderDTO,
   PublicTicketDTO,
   SaleDTO,
   ScanLogDTO,
@@ -49,6 +52,7 @@ const orgB = new OrganizerSession(`e2e+${E2E_RUN}-b@mollyscan.test`, PASSWORD);
 const ipNum = Number(E2E_RUN) % 200;
 const IP_SCAN = `198.51.100.${ipNum + 1}`;
 const IP_BRUTE = `198.51.100.${ipNum + 2}`;
+const IP_SHOP = `198.51.100.${ipNum + 3}`;
 
 type EventRes = { event: EventDTO };
 type CreatedScanner = { scanner: ScannerDTO; accessCode: string };
@@ -74,6 +78,7 @@ const s = {
   eventA: "",
   eventB: "",
   eventC: "",
+  eventD: "",
   deletedEvent: "",
   types: {} as Record<string, string>, // nom → id
   tickets: [] as Ticket[],
@@ -830,6 +835,133 @@ describe.sequential("Recette MollyScan", () => {
   });
 });
 
+describe.sequential("Vente en ligne", () => {
+  it("13. commande → confirmation → billets → scan ok ; quota épuisé ; réf. Wave partagée commande/portail", async () => {
+    const cookie = orgA.cookieHeader();
+    const shop = { "x-forwarded-for": IP_SHOP };
+    const ev = await createEvent(
+      orgA,
+      `[E2E] En ligne ${E2E_RUN}`,
+      [{ name: "Pass", kind: "paid", price: 2000, quantity: 1, onlineQuantity: 2 }],
+      { resaleLimit: 5 },
+    );
+    expect(ev.status, JSON.stringify(ev.body)).toBe(201);
+    s.eventD = ev.body.event.id;
+    const typeId = ev.body.event.ticketTypes[0].id;
+    expect(ev.body.event.ticketTypes[0].onlineQuantity).toBe(2);
+    expect(ev.body.event.slug).toMatch(/^e2e-en-ligne-\d+-[a-z0-9]{5}$/);
+    const slug = ev.body.event.slug!;
+
+    // fermé tant que la vente n'est pas activée (et impossible avant publication)
+    expect((await http(`/api/public/events/${slug}`, { headers: shop })).status).toBe(404);
+    expectError(await http(`/api/events/${s.eventD}/online`, { method: "PATCH", cookie, json: { enabled: true, quotas: [] } }), 409, "not_published");
+    await publish(orgA, s.eventD);
+    const on = await http<EventRes>(`/api/events/${s.eventD}/online`, {
+      method: "PATCH",
+      cookie,
+      json: { enabled: true, quotas: [{ ticketTypeId: typeId, onlineQuantity: 2 }] },
+    });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body.event.onlineSalesEnabled).toBe(true);
+
+    const pub = await http<PublicEventDTO>(`/api/public/events/${slug}`, { headers: shop });
+    expect(pub.status).toBe(200);
+    expect(pub.body.waveNumber).toBe("0705019509");
+    expect(pub.body.types).toEqual([{ id: typeId, name: "Pass", price: 2000, color: expect.any(String), remaining: 2 }]);
+
+    const phone = `07${E2E_RUN.slice(-8)}`;
+    const key = randomUUID();
+    const orderBody = { ticketTypeId: typeId, quantity: 2, buyerName: "[E2E] Acheteur en ligne", buyerPhone: phone, waveRef: `e2e-ord-${E2E_RUN}`, idempotencyKey: key };
+    const order = await http<{ order: PublicOrderDTO }>(`/api/public/events/${slug}/orders`, { json: orderBody, headers: shop });
+    expect(order.status, JSON.stringify(order.body)).toBe(201);
+    expect(order.body.order).toMatchObject({ status: "pending", quantity: 2, amount: 4000, tickets: [] });
+    const token = order.body.order.token;
+    // rejeu (double clic) : même commande
+    const replay = await http<{ order: PublicOrderDTO }>(`/api/public/events/${slug}/orders`, { json: orderBody, headers: shop });
+    expect(replay.body.order.token).toBe(token);
+
+    // quota en ligne réservé par la commande en attente
+    const soldOut = await http(`/api/public/events/${slug}/orders`, {
+      json: { ...orderBody, quantity: 1, waveRef: `E2E-AUTRE-${E2E_RUN}`, idempotencyKey: randomUUID() },
+      headers: shop,
+    });
+    expectError(soldOut, 409, "sold_out");
+    // le quota ne peut pas descendre sous le réservé
+    expectError(
+      await http(`/api/events/${s.eventD}/online`, { method: "PATCH", cookie, json: { enabled: true, quotas: [{ ticketTypeId: typeId, onlineQuantity: 1 }] } }),
+      409,
+      "quota_below_sold",
+    );
+
+    const pending = await http<{ items: OrderDTO[] }>(`/api/events/${s.eventD}/orders?status=pending`, { cookie });
+    expect(pending.body.items).toHaveLength(1);
+    const orderId = pending.body.items[0].id;
+    expect(pending.body.items[0]).toMatchObject({ waveRef: `E2EORD${E2E_RUN}`, buyerPhone: `225${phone}`, orderUrl: `${APP_URL}/commande/${token}` });
+    expect((await http<EventRes>(`/api/events/${s.eventD}`, { cookie })).body.event.pendingOrders).toBe(1);
+
+    const confirm = await http<{ order: OrderDTO; whatsappUrl: string }>(`/api/events/${s.eventD}/orders/${orderId}/confirm`, { method: "POST", cookie });
+    expect(confirm.status, JSON.stringify(confirm.body)).toBe(200);
+    expect(confirm.body.order.status).toBe("confirmed");
+    expect(confirm.body.whatsappUrl.startsWith(`https://wa.me/225${phone}?text=`)).toBe(true);
+    expect(decodeURIComponent(confirm.body.whatsappUrl)).toContain(`/commande/${token}`);
+    // idempotent, et un rejet après confirmation est refusé
+    expect((await http(`/api/events/${s.eventD}/orders/${orderId}/confirm`, { method: "POST", cookie })).status).toBe(200);
+    expectError(await http(`/api/events/${s.eventD}/orders/${orderId}/reject`, { method: "POST", cookie }), 409, "already_confirmed");
+
+    const mine = await http<{ order: PublicOrderDTO }>(`/api/public/orders/${token}`, { headers: shop });
+    expect(mine.body.order.status).toBe("confirmed");
+    expect(mine.body.order.tickets).toHaveLength(2);
+    expect(mine.body.order.tickets.map((t) => t.serial)).toEqual([2, 3]); // après le billet imprimé n° 1
+    const [first] = mine.body.order.tickets;
+    expect(first.qrPayload).toBe(qrPayloadFor(s.eventD, first.code));
+    expect((await http(`/api/tickets/${first.code}`)).status).toBe(200);
+    expect((await http(`/api/public/orders/${"A".repeat(43)}`, { headers: shop })).status).toBe(404);
+
+    // scan au portail
+    const created = await http<CreatedScanner>(`/api/events/${s.eventD}/scanners`, { cookie, json: { label: "Portail D", canResell: true } });
+    const scanner = new ScannerSession(IP_SCAN);
+    expect((await scanner.login(created.body.accessCode)).status).toBe(200);
+    const scan = await scanner.call<ScanResponseDTO>("/api/scanner/scan", { payload: first.qrPayload });
+    expect(scan.body).toMatchObject({ result: "ok", ticket: { code: first.code } });
+    expect((await http<{ order: PublicOrderDTO }>(`/api/public/orders/${token}`, { headers: shop })).body.order.tickets[0].qrPayload).toBe("");
+
+    // quota en ligne épuisé (2 billets confirmés)
+    expectError(
+      await http(`/api/public/events/${slug}/orders`, { json: { ...orderBody, quantity: 1, waveRef: `E2E-X-${E2E_RUN}`, idempotencyKey: randomUUID() }, headers: shop }),
+      409,
+      "sold_out",
+    );
+
+    // réf. Wave : déjà utilisée en ligne → refusée au portail ; utilisée au portail → refusée en ligne
+    const sameRef = await scanner.call("/api/scanner/sell", {
+      ticketTypeId: typeId,
+      buyerPhone: "0711111111",
+      paymentMethod: "wave",
+      paymentRef: `E2E ORD ${E2E_RUN}`.toLowerCase(),
+    });
+    expectError(sameRef, 409, "payment_ref_used");
+    const portalRef = `E2EPORTAIL${E2E_RUN}`;
+    const sold = await scanner.call<SellResponseDTO>("/api/scanner/sell", { ticketTypeId: typeId, buyerPhone: "0711111111", paymentMethod: "wave", paymentRef: portalRef });
+    expect(sold.status, JSON.stringify(sold.body)).toBe(201);
+    const more = await http<EventRes>(`/api/events/${s.eventD}/online`, {
+      method: "PATCH",
+      cookie,
+      json: { enabled: true, quotas: [{ ticketTypeId: typeId, onlineQuantity: 3 }] },
+    });
+    expect(more.status).toBe(200);
+    expectError(
+      await http(`/api/public/events/${slug}/orders`, { json: { ...orderBody, quantity: 1, waveRef: portalRef.toLowerCase(), idempotencyKey: randomUUID() }, headers: shop }),
+      409,
+      "wave_ref_used",
+    );
+
+    const stats = await http<EventStatsDTO>(`/api/events/${s.eventD}/stats`, { cookie });
+    expect(stats.body.online).toEqual({ count: 2, revenue: 4000, pending: 0 });
+    // les billets en ligne ne sont pas imprimés
+    expect((await http<PrintInfoDTO>(`/api/events/${s.eventD}/print-info`, { cookie })).body.totalTickets).toBe(1);
+  });
+});
+
 describe.sequential("Nettoyage", () => {
   it("ne laisse aucune donnée de test", async () => {
     for (const org of [orgA, orgB]) if (org.userId) await deleteTestUser(svc, org.userId);
@@ -838,7 +970,7 @@ describe.sequential("Nettoyage", () => {
     const ids = [orgA.userId, orgB.userId].filter(Boolean);
     const [orgs, events, files] = await Promise.all([
       svc.from("organizers").select("id").in("id", ids),
-      svc.from("events").select("id").in("id", [s.eventA, s.eventB, s.eventC, s.deletedEvent].filter(Boolean)),
+      svc.from("events").select("id").in("id", [s.eventA, s.eventB, s.eventC, s.eventD, s.deletedEvent].filter(Boolean)),
       Promise.all(ids.map((id) => svc.storage.from("posters").list(id))),
     ]);
     expect(orgs.data).toEqual([]);

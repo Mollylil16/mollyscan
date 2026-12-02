@@ -91,3 +91,78 @@ export function fontPxToPt(px: number): number {
 
 /** Nombre de tickets max par fichier PDF (≈ 2,5 Ko/ticket + fond ≈ 0,5 Mo → < 4 Mo, limite de réponse Vercel 4,5 Mo). */
 export const PRINT_PART_SIZE = 800;
+
+// ---------- Gabarit à hauteur variable (créa par catégorie) ----------
+
+/** Zone créa d'un ticket de catégorie : 1440 px de large ; hauteur = 1440 / ratio, bornée. */
+export const CREA_W = 1440;
+export const CREA_MIN_H = 480;
+export const CREA_MAX_H = 1080;
+
+/**
+ * Toutes les cotes d'un ticket, utilisées par le canvas ET le PDF.
+ *  - `bgAspect` null : ticket standard 1920×1080 (constantes ci-dessus, inchangées) ;
+ *  - `bgAspect` = largeur/hauteur de la créa de la catégorie : largeur 1920 px (160 mm), créa sur
+ *    1440 px, hauteur = round(1440 / bgAspect) bornée à [480, 1080] ; talon compact si h < 1080
+ *    (titre « catégorie · prix », QR, « code · N° », puis nom/date et mention si la place le permet).
+ * QR : min(340, h − 140) px, soit 340 px = 28,3 mm imprimés pour toute hauteur ≥ 480 (≥ 25 mm requis).
+ * `y` des textes = ligne de base ; null = élément non dessiné.
+ */
+export function ticketGeometry(bgAspect: number | null) {
+  const h =
+    bgAspect && Number.isFinite(bgAspect) && bgAspect > 0
+      ? Math.min(CREA_MAX_H, Math.max(CREA_MIN_H, Math.round(CREA_W / bgAspect)))
+      : TICKET_H;
+  const compact = h < TICKET_H;
+  const printMm = { w: PRINT_TICKET_MM.w, h: (h / TICKET_W) * PRINT_TICKET_MM.w };
+  const base = {
+    w: TICKET_W,
+    h,
+    compact,
+    printMm,
+    main: { x: 0, y: 0, w: CREA_W, h },
+    stub: { ...STUB, h },
+    perforation: { ...PERFORATION, top: 0, bottom: h },
+  };
+  if (!compact) {
+    return {
+      ...base,
+      qrCard: { ...QR_CARD },
+      qr: { ...QR },
+      headline: null,
+      codeUnderQr: { ...CODE_UNDER_QR, withSerial: false },
+      eventName: { ...TEXT.eventName },
+      meta: { ...TEXT.meta, lines: 2 },
+      badge: { ...TEXT.badge },
+      price: { ...TEXT.price },
+      serial: { ...TEXT.serial },
+      footer: { ...FOOTER },
+      text: { x: TEXT.x, maxW: TEXT.maxW },
+    };
+  }
+  const size = Math.min(QR.size, h - 140);
+  const qrY = 64;
+  const codeY = qrY + size + 36;
+  const room = h - codeY;
+  const hasMeta = room >= 110;
+  const nameY = codeY + 48;
+  const lastY = hasMeta ? nameY + 34 : codeY;
+  const hasFooter = h - lastY >= 44;
+  return {
+    ...base,
+    qrCard: { ...QR_CARD, y: qrY, size },
+    qr: { ...QR, y: qrY, size },
+    headline: { y: 44, size: 26, weight: 700, color: "#FFFFFF" }, // « PASS 5 000 F · 5 000 FCFA »
+    codeUnderQr: { ...CODE_UNDER_QR, y: codeY, size: 24, letterSpacing: 2, withSerial: true }, // « CODE · N° 0042 »
+    eventName: hasMeta ? { ...TEXT.eventName, y: nameY, size: 26, lineHeight: 30, maxLines: 1 } : null,
+    meta: hasMeta ? { ...TEXT.meta, y: nameY + 34, size: 22, lines: 1 } : null, // date · heure
+    badge: null,
+    price: null,
+    serial: null,
+    footer: hasFooter ? { ...FOOTER, y: h - 18, size: 16 } : null,
+    text: { x: TEXT.x, maxW: TEXT.maxW },
+  };
+}
+
+export type TicketGeometry = ReturnType<typeof ticketGeometry>;
+

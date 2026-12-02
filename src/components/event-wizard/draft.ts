@@ -11,6 +11,8 @@ export type CategoryDraft = {
   /** chiffres uniquement */
   price: string;
   quantity: number;
+  /** quota vendu en ligne (chiffres), payant uniquement */
+  online: string;
   color: string;
 };
 
@@ -18,8 +20,10 @@ export type TicketsDraft = {
   categories: CategoryDraft[];
   allowResale: boolean;
   resaleLimit: string;
-  /** chiffres uniquement : numéro Wave qui reçoit les paiements de la revente */
+  /** chiffres uniquement : numéro Wave qui reçoit les paiements (revente et vente en ligne) */
   waveNumber: string;
+  /** vente en ligne sur la page publique /e/:slug */
+  onlineEnabled: boolean;
 };
 
 export type PosterDraft = {
@@ -51,25 +55,27 @@ export function nextPaidColor(used: string[]): string {
 export function newCategory(kind: TicketKind, existing: CategoryDraft[]): CategoryDraft {
   const paidCount = existing.filter((c) => c.kind === "paid").length;
   if (kind === "invite") {
-    return { key: newKey(), name: "Invités", kind, price: "", quantity: 20, color: INVITE_COLOR };
+    return { key: newKey(), name: "Invités", kind: "invite", price: "", quantity: 20, online: "", color: INVITE_COLOR };
   }
   const names = ["Standard", "VIP", "VVIP", "Carré Or", "Tarif 5"];
   return {
     key: newKey(),
     name: names[paidCount] ?? `Tarif ${paidCount + 1}`,
-    kind,
+    kind: "paid",
     price: "",
     quantity: paidCount === 0 ? 100 : 50,
+    online: "",
     color: nextPaidColor(existing.map((c) => c.color)),
   };
 }
 
 export function initialTickets(): TicketsDraft {
   return {
-    categories: [{ key: "c0", name: "Standard", kind: "paid", price: "", quantity: 100, color: DEFAULT_TYPE_COLORS[0] }],
+    categories: [{ key: "c0", name: "Standard", kind: "paid", price: "", quantity: 100, online: "", color: DEFAULT_TYPE_COLORS[0] }],
     allowResale: false,
     resaleLimit: "",
     waveNumber: DEFAULT_WAVE_NUMBER,
+    onlineEnabled: false,
   };
 }
 
@@ -79,8 +85,24 @@ export function totalTickets(cats: CategoryDraft[]): number {
   return cats.reduce((s, c) => s + (Number.isFinite(c.quantity) ? c.quantity : 0), 0);
 }
 
-export function potentialRevenue(cats: CategoryDraft[]): number {
-  return cats.reduce((s, c) => s + (c.kind === "paid" ? (parseInt(c.price || "0", 10) || 0) * c.quantity : 0), 0);
+export function onlineQty(c: CategoryDraft, enabled: boolean): number {
+  return enabled && c.kind === "paid" ? parseInt(c.online || "0", 10) || 0 : 0;
+}
+
+export function totalOnline(cats: CategoryDraft[], enabled: boolean): number {
+  return cats.reduce((s, c) => s + onlineQty(c, enabled), 0);
+}
+
+export function potentialRevenue(cats: CategoryDraft[], onlineEnabled = false): number {
+  return cats.reduce(
+    (s, c) => s + (c.kind === "paid" ? (parseInt(c.price || "0", 10) || 0) * (c.quantity + onlineQty(c, onlineEnabled)) : 0),
+    0,
+  );
+}
+
+/** Nom qui évoque une catégorie payante : signalé s'il est réglé en « Invité spécial ». */
+export function looksPaidName(name: string): boolean {
+  return /(^|[^a-zà-ÿ])(vip|vvip|premium|gold|platinum|carr[ée]|loge|standard|normal|pass|early|table)([^a-zà-ÿ]|$)/i.test(name);
 }
 
 /** Date + heure saisies, interprétées à l'heure d'Abidjan (GMT, UTC+0) : ce qui est saisi est ce qui est imprimé. */
@@ -104,8 +126,8 @@ export function validateInfo(info: InfoDraft): InfoErrors {
   return e;
 }
 
-export type CategoryErrors = Partial<Record<"name" | "price" | "quantity", string>>;
-export type TicketsErrors = { byKey: Record<string, CategoryErrors>; global?: string; resaleLimit?: string; waveNumber?: string };
+export type CategoryErrors = Partial<Record<"name" | "price" | "quantity" | "online", string>>;
+export type TicketsErrors = { byKey: Record<string, CategoryErrors>; global?: string; resaleLimit?: string; waveNumber?: string; online?: string };
 
 export function validateTickets(t: TicketsDraft): TicketsErrors {
   const byKey: Record<string, CategoryErrors> = {};
@@ -121,6 +143,8 @@ export function validateTickets(t: TicketsDraft): TicketsErrors {
       const p = parseInt(c.price || "0", 10);
       if (!p || p <= 0) er.price = "Indiquez un prix en FCFA.";
     }
+    if (c.kind === "paid" && t.onlineEnabled && (parseInt(c.online || "0", 10) || 0) > MAX_PER_TYPE)
+      er.online = `${MAX_PER_TYPE.toLocaleString("fr-FR")} billets en ligne maximum.`;
     if (!Number.isInteger(c.quantity) || c.quantity < 1) er.quantity = "Au moins 1 ticket.";
     else if (c.quantity > MAX_PER_TYPE) er.quantity = `${MAX_PER_TYPE.toLocaleString("fr-FR")} tickets maximum par catégorie.`;
     if (Object.keys(er).length) byKey[c.key] = er;
@@ -129,18 +153,20 @@ export function validateTickets(t: TicketsDraft): TicketsErrors {
   if (t.categories.length === 0) res.global = "Ajoutez au moins une catégorie de tickets.";
   else if (totalTickets(t.categories) > MAX_TOTAL) res.global = `Un événement peut compter ${MAX_TOTAL.toLocaleString("fr-FR")} tickets au maximum.`;
   if (t.allowResale && t.resaleLimit && !(parseInt(t.resaleLimit, 10) > 0)) res.resaleLimit = "Indiquez un nombre positif, ou laissez vide.";
-  if (t.allowResale && !/^\d{8,15}$/.test(t.waveNumber)) res.waveNumber = "Numéro Wave à 10 chiffres, par exemple 07 05 01 95 09.";
+  if (t.onlineEnabled && totalOnline(t.categories, true) === 0)
+    res.online = "Indiquez au moins une catégorie payante avec des billets « Vendus en ligne ».";
+  if ((t.allowResale || t.onlineEnabled) && !/^\d{8,15}$/.test(t.waveNumber)) res.waveNumber = "Numéro Wave à 10 chiffres, par exemple 07 05 01 95 09.";
   return res;
 }
 
 export function hasTicketErrors(e: TicketsErrors) {
-  return !!e.global || !!e.resaleLimit || !!e.waveNumber || Object.keys(e.byKey).length > 0;
+  return !!e.global || !!e.resaleLimit || !!e.waveNumber || !!e.online || Object.keys(e.byKey).length > 0;
 }
 
 export function toCreateInput(info: InfoDraft, t: TicketsDraft, clientRef?: string): CreateEventInput {
   return {
     clientRef,
-    waveNumber: t.allowResale ? t.waveNumber : null,
+    waveNumber: t.allowResale || t.onlineEnabled ? t.waveNumber : null,
     name: info.name.trim(),
     venue: info.venue.trim(),
     startsAt: toStartsAt(info),
@@ -152,6 +178,7 @@ export function toCreateInput(info: InfoDraft, t: TicketsDraft, clientRef?: stri
       kind: c.kind,
       price: c.kind === "paid" ? parseInt(c.price, 10) : null,
       quantity: c.quantity,
+      onlineQuantity: onlineQty(c, t.onlineEnabled),
       color: c.color,
     })),
   };

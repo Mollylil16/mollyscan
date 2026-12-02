@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, m } from "motion/react";
-import { ArrowLeft, ArrowRight, CalendarDays, Crown, MapPin, Pencil, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Pencil, Sparkles, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { formatEventDate, formatFCFA } from "@/lib/format";
@@ -14,7 +14,10 @@ import {
   hasTicketErrors,
   initialInfo,
   initialTickets,
+  looksPaidName,
+  onlineQty,
   potentialRevenue,
+  totalOnline,
   toCreateInput,
   toStartsAt,
   totalTickets,
@@ -30,6 +33,7 @@ import { StepInfos } from "./step-infos";
 import { StepTickets } from "./step-tickets";
 import { PosterPicker } from "./poster-picker";
 import { PublishScreen, usePublish } from "./publish";
+import type { CreaDraft } from "./creative-picker";
 
 const STEPS = [
   { id: "infos", label: "Infos", title: "Votre événement", sub: "L'essentiel, tel qu'il apparaîtra sur les tickets." },
@@ -86,8 +90,14 @@ function WizardInner() {
   const [step, setStep] = useState(() => Math.min(saved?.step ?? 0, 2));
   const [dir, setDir] = useState(1);
   const [info, setInfo] = useState<InfoDraft>(() => saved?.info ?? initialInfo);
-  const [tickets, setTickets] = useState<TicketsDraft>(() => (saved?.tickets ? { ...initialTickets(), ...saved.tickets } : initialTickets()));
+  const [tickets, setTickets] = useState<TicketsDraft>(() =>
+    saved?.tickets
+      ? { ...initialTickets(), ...saved.tickets, categories: saved.tickets.categories.map((c) => ({ ...c, online: c.online ?? "" })) }
+      : initialTickets(),
+  );
   const [poster, setPoster] = useState<PosterDraft | null>(null);
+  // créas par catégorie (non conservées dans le brouillon : trop lourdes)
+  const [creatives, setCreatives] = useState<Record<string, CreaDraft>>({});
 
   useEffect(() => {
     try {
@@ -104,7 +114,9 @@ function WizardInner() {
   const startsAt = useMemo(() => (info.date ? toStartsAt(info) : new Date(0).toISOString()), [info]);
   const total = totalTickets(tickets.categories);
   const input = useMemo(() => (step === 3 ? toCreateInput(info, tickets, clientRef) : null), [step, info, tickets, clientRef]);
-  const { state: publishState, run, resumePath } = usePublish({ input, poster, onDone: clearWizardDraft, resumePath: "/evenements/nouveau" });
+  const { state: publishState, run, resumePath } = usePublish({ input, poster, onDone: clearWizardDraft, resumePath: "/evenements/nouveau", enableOnline: tickets.onlineEnabled && totalOnline(tickets.categories, true) > 0,
+    creatives: tickets.categories.flatMap((c, index) => (creatives[c.key] ? [{ index, crea: creatives[c.key] }] : [])),
+  });
 
   const previewTypes = tickets.categories.map((c) => ({
     key: c.key,
@@ -201,7 +213,23 @@ function WizardInner() {
             transition={{ duration: 0.22, ease: "easeOut" }}
           >
             {step === 0 && <StepInfos value={info} onChange={setInfo} errors={infoErrors} />}
-            {step === 1 && <StepTickets value={tickets} onChange={setTickets} errors={ticketErrors} />}
+            {step === 1 && (
+              <StepTickets
+                value={tickets}
+                onChange={setTickets}
+                errors={ticketErrors}
+                creatives={creatives}
+                onCreative={(key, c) =>
+                  setCreatives((prev) => {
+                    const next = { ...prev };
+                    if (c) next[key] = c;
+                    else delete next[key];
+                    return next;
+                  })
+                }
+                preview={{ eventName: info.name, startsAt, venue: info.venue }}
+              />
+            )}
             {step === 2 && (
               <>
                 <PosterPicker
@@ -223,7 +251,7 @@ function WizardInner() {
               </>
             )}
             {step === 3 && poster && (
-              <Recap info={info} tickets={tickets} poster={poster} startsAt={startsAt} onEdit={go} />
+              <Recap info={info} tickets={tickets} poster={poster} startsAt={startsAt} onEdit={go} creaKeys={Object.keys(creatives)} />
             )}
           </m.div>
         </AnimatePresence>
@@ -285,7 +313,9 @@ function Recap({
   poster,
   startsAt,
   onEdit,
+  creaKeys,
 }: {
+  creaKeys: string[];
   info: InfoDraft;
   tickets: TicketsDraft;
   poster: PosterDraft;
@@ -293,7 +323,8 @@ function Recap({
   onEdit: (step: number) => void;
 }) {
   const total = totalTickets(tickets.categories);
-  const revenue = potentialRevenue(tickets.categories);
+  const revenue = potentialRevenue(tickets.categories, tickets.onlineEnabled);
+  const online = totalOnline(tickets.categories, tickets.onlineEnabled);
 
   return (
     <div className="flex flex-col gap-4">
@@ -322,25 +353,60 @@ function Recap({
           <h2 className="font-display text-base font-bold">Tickets</h2>
           <EditBtn onClick={() => onEdit(1)} label="Modifier les tickets" />
         </div>
-        <ul className="mt-3 divide-y divide-line">
-          {tickets.categories.map((c) => (
-            <li key={c.key} className="flex items-center gap-3 py-3">
-              <span className="size-3.5 shrink-0 rounded-full ring-1 ring-inset ring-black/20" style={{ background: c.color }} aria-hidden />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {c.name}
-                {c.kind === "invite" && <Crown className="ml-1.5 inline size-4 text-[#D4AF37]" aria-label="invités" />}
-              </span>
-              <span className="text-sm text-muted tabular">{c.kind === "paid" ? formatFCFA(parseInt(c.price, 10)) : "Invité"}</span>
-              <span className="w-16 text-right font-semibold tabular">× {nf.format(c.quantity)}</span>
-            </li>
-          ))}
-        </ul>
+{tickets.categories.some((c) => c.kind === "invite" && looksPaidName(c.name)) && (
+          <p role="alert" className="mt-3 flex items-start gap-2 rounded-2xl bg-[rgb(255_181_71/0.14)] px-3 py-2.5 text-sm font-medium text-warn">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+            Une catégorie au nom de tarif ({tickets.categories.filter((c) => c.kind === "invite" && looksPaidName(c.name)).map((c) => `« ${c.name.trim()} »`).join(", ")}) est réglée en
+            « Invité spécial » : ses billets seront gratuits. Vérifiez avant de générer.
+          </p>
+        )}
+        <div className="-mx-1 mt-3 overflow-x-auto">
+          <table className="w-full min-w-[340px] text-left text-sm">
+            <thead className="text-subtle">
+              <tr>
+                <th className="px-1 py-2 font-medium">Catégorie</th>
+                <th className="px-1 py-2 font-medium">Type · prix</th>
+                <th className="px-1 py-2 text-right font-medium">Imprimés</th>
+                <th className="px-1 py-2 text-right font-medium">En ligne</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tickets.categories.map((c) => (
+                <tr key={c.key} className="border-t border-line align-top">
+                  <td className="px-1 py-3">
+                    <span className="flex items-center gap-2 font-semibold">
+                      <span className="size-3 shrink-0 rounded-full ring-1 ring-inset ring-black/20" style={{ background: c.color }} aria-hidden />
+                      <span className="break-words">{c.name}</span>
+                    </span>
+                    {creaKeys.includes(c.key) && <span className="mt-1 block text-xs text-accent">Créa spécifique</span>}
+                  </td>
+                  <td className="px-1 py-3">
+                    {c.kind === "paid" ? (
+                      <>
+                        <span className="block font-medium">Payant</span>
+                        <span className="tabular text-muted">{formatFCFA(parseInt(c.price || "0", 10))}</span>
+                      </>
+                    ) : (
+                      <span className="block font-medium text-[#D4AF37]">Gratuit (invité)</span>
+                    )}
+                  </td>
+                  <td className="px-1 py-3 text-right font-semibold tabular">{nf.format(c.quantity)}</td>
+                  <td className="px-1 py-3 text-right tabular text-muted">{nf.format(onlineQty(c, tickets.onlineEnabled))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <div className="mt-2 flex items-baseline justify-between border-t border-line-strong pt-3">
           <span className="font-semibold">Total</span>
           <span className="font-display text-xl font-extrabold tabular">{nf.format(total)} tickets</span>
         </div>
         {revenue > 0 && <p className="mt-1 text-right text-sm text-muted">Recette si tout est vendu : {formatFCFA(revenue)}</p>}
         <p className="mt-3 text-sm text-muted">
+          Vente en ligne :{" "}
+          <strong className="text-fg">{tickets.onlineEnabled && online > 0 ? `oui, ${nf.format(online)} billets` : "non"}</strong>
+        </p>
+        <p className="mt-1 text-sm text-muted">
           Revente sur place :{" "}
           <strong className="text-fg">
             {tickets.allowResale ? (tickets.resaleLimit ? `oui, jusqu'à ${nf.format(parseInt(tickets.resaleLimit, 10))} tickets` : "oui, sans limite") : "non"}

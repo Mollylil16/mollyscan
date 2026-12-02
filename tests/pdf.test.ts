@@ -110,10 +110,8 @@ describe("texte", () => {
 
 describe.runIf(process.env.BENCH === "1")("performance", () => {
   /** Fond « photo » JPEG 1920×1080 : bruit flouté (texture d'affiche), qualité 85, comme l'assistant. */
-  async function realisticJpeg(): Promise<Uint8Array> {
+  async function realisticJpeg(w = 1920, h = 1080): Promise<Uint8Array> {
     const { default: sharp } = await import("sharp");
-    const w = 1920;
-    const h = 1080;
     const raw = Buffer.alloc(w * h * 3);
     let seed = 7;
     for (let i = 0; i < raw.length; i++) {
@@ -136,6 +134,21 @@ describe.runIf(process.env.BENCH === "1")("performance", () => {
       console.log(
         `[bench] ${layout} : ${PRINT_PART_SIZE} tickets en ${Math.round(ms)} ms, ${(bytes.length / 1e6).toFixed(2)} Mo (fond ${(background.length / 1e3).toFixed(0)} ko)`,
       );
+      expect(bytes.length).toBeLessThan(4_000_000);
+      expect(ms).toBeLessThan(15_000);
+    }
+  }, 300_000);
+
+  it("800 tickets mêlant fond d'événement et 2 créas 3:1 (chaque fond intégré une fois) : < 4 Mo", async () => {
+    const { PRINT_PART_SIZE } = await import("@/lib/ticket-layout");
+    const [background, blue, red] = await Promise.all([realisticJpeg(), realisticJpeg(1920, 480), realisticJpeg(1920, 480)]);
+    const tickets = makeTickets(PRINT_PART_SIZE).map((t, i) => ({ ...t, bgKey: ["", "bleu", "rouge"][i % 3] || undefined }));
+    const typeBackgrounds = { bleu: { bytes: blue, aspect: 3 }, rouge: { bytes: red, aspect: 3 } };
+    for (const layout of ["a4", "single"] as const) {
+      const t0 = performance.now();
+      const bytes = await renderTicketsPdf({ event: EVENT, tickets, background, typeBackgrounds, layout });
+      const ms = performance.now() - t0;
+      console.log(`[bench] mixte ${layout} : ${PRINT_PART_SIZE} tickets en ${Math.round(ms)} ms, ${(bytes.length / 1e6).toFixed(2)} Mo`);
       expect(bytes.length).toBeLessThan(4_000_000);
       expect(ms).toBeLessThan(15_000);
     }

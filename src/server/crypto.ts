@@ -125,6 +125,22 @@ export function hashAccessCode(code: string, pepper: string = env.accessCodePepp
   return createHmac("sha256", pepper).update(`scanner:${code}`).digest("hex");
 }
 
+// ---------- Jetons de commande en ligne ----------
+
+/**
+ * Jeton d'accès public d'une commande (/commande/:token) : HMAC-SHA256(TICKET_SIGNING_SECRET,
+ * "order:{order_id}") en base64url (43 car.). Recalculable par le serveur seul (l'organisateur peut
+ * renvoyer le lien à tout moment) sans jamais stocker le jeton : la base n'en garde que le SHA-256.
+ * Le préfixe « order: » sépare ce domaine de la signature des QR. Changer le secret invalide les liens.
+ */
+export function orderToken(orderId: string, secret: string = env.ticketSigningSecret()): string {
+  return createHmac("sha256", secret).update(`order:${orderId}`).digest("base64url");
+}
+
+export function isOrderToken(token: string): boolean {
+  return PRINT_TOKEN_RE.test(token);
+}
+
 // ---------- Jetons imprimeur ----------
 
 export function generatePrintToken(): string {

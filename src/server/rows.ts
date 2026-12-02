@@ -28,11 +28,14 @@ export interface EventRow {
   generated_at: string | null;
   /** numéro Wave de l'événement (chiffres), null => DEFAULT_WAVE_NUMBER */
   wave_number: string | null;
+  online_sales_enabled: boolean;
+  /** identifiant public de la page de vente /e/:slug */
+  slug: string;
   created_at: string;
 }
 
 export const EVENT_COLUMNS =
-  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, created_at";
+  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, online_sales_enabled, slug, created_at";
 
 export interface TicketTypeRow {
   id: string;
@@ -41,12 +44,19 @@ export interface TicketTypeRow {
   kind: TicketKind;
   price: number | null;
   quantity: number;
+  /** quota vendu en ligne, en plus des billets imprimés */
+  online_quantity: number;
+  /** créa facultative de la catégorie (sinon affiche de l'événement) */
+  poster_path: string | null;
+  ticket_bg_path: string | null;
+  /** largeur/hauteur de la créa ; numeric → PostgREST peut le renvoyer en chaîne */
+  bg_aspect: number | string | null;
   color: string;
   sort: number;
   created_at: string;
 }
 
-export const TICKET_TYPE_COLUMNS = "id, event_id, name, kind, price, quantity, color, sort, created_at";
+export const TICKET_TYPE_COLUMNS = "id, event_id, name, kind, price, quantity, online_quantity, color, sort, poster_path, ticket_bg_path, bg_aspect, created_at";
 
 export interface TicketRow {
   id: string;

@@ -41,6 +41,11 @@ function EventCard({ ev, index }: { ev: EventListItem; index: number }) {
         <div className="flex min-w-0 flex-1 flex-col py-1 sm:py-0">
           <div className="mb-2">
             {ev.status === "draft" ? <Badge tone="warn">Brouillon</Badge> : <Badge tone="ok">Tickets prêts</Badge>}
+            {!!ev.pendingOrders && (
+              <Badge tone="accent" className="ml-1.5">
+                {ev.pendingOrders} commande{ev.pendingOrders > 1 ? "s" : ""} à vérifier
+              </Badge>
+            )}
           </div>
           <h2 className="line-clamp-2 font-display text-lg font-bold leading-tight">{ev.name}</h2>
           <p className="mt-2 flex items-center gap-1.5 text-sm text-muted">

@@ -11,18 +11,12 @@ import {
   BG_BLUR_PX,
   BG_FALLBACK,
   BG_OVERLAY,
-  CODE_UNDER_QR,
-  FOOTER,
   LANDSCAPE_MIN_RATIO,
-  MAIN,
-  PERFORATION,
   POSTER_REGION,
-  QR,
-  QR_CARD,
-  STUB,
-  TEXT,
   TICKET_H,
   TICKET_W,
+  ticketGeometry,
+  type TicketGeometry,
 } from "@/lib/ticket-layout";
 import { formatEventDate, formatPrice, formatSerial } from "@/lib/format";
 import type { TicketKind, TicketStatus } from "@/types/contracts";
@@ -181,12 +175,12 @@ function supportsCtxFilter(): boolean {
  * résolution deviennent 7,5 px, bien plus rapide sur un Android milieu de gamme. Sans
  * ctx.filter (Safari), on simule le flou par réduction forte puis agrandissement lissé.
  */
-function drawBlurredCover(ctx: CanvasRenderingContext2D, img: Drawable) {
+function drawBlurredCover(ctx: CanvasRenderingContext2D, img: Drawable, W: number = TICKET_W, H: number = TICKET_H) {
   const { w: sw, h: sh } = sizeOf(img);
   const factor = 8;
   const small = document.createElement("canvas");
-  small.width = Math.round(TICKET_W / factor);
-  small.height = Math.round(TICKET_H / factor);
+  small.width = Math.round(W / factor);
+  small.height = Math.round(H / factor);
   const sc = small.getContext("2d")!;
   sc.imageSmoothingQuality = "high";
   // léger débord pour que le flou ne laisse pas de bords transparents
@@ -211,7 +205,7 @@ function drawBlurredCover(ctx: CanvasRenderingContext2D, img: Drawable) {
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(small, 0, 0, TICKET_W, TICKET_H);
+  ctx.drawImage(small, 0, 0, W, H);
   ctx.restore();
   freeCanvas(small);
 }
@@ -294,6 +288,31 @@ export async function normalizePoster(file: File | Blob): Promise<Blob> {
   } finally {
     releaseDrawable(img);
   }
+}
+
+/**
+ * Mode « créa de catégorie » : la créa (souvent déjà un ticket très large, ~3:1) est posée NETTE et
+ * entière dans la zone principale (1440 px × hauteur variable) ; le talon reçoit une extension floutée
+ * et assombrie de la même créa. Renvoie le fond JPEG, le canevas (aperçu) et bgAspect (ratio de la créa).
+ */
+export async function composeCreativeBackgroundFrom(img: Drawable): Promise<{ blob: Blob; canvas: HTMLCanvasElement; bgAspect: number }> {
+  const { w: sw, h: sh } = sizeOf(img);
+  const bgAspect = Math.round((sw / sh) * 10000) / 10000;
+  const g = ticketGeometry(bgAspect);
+  const canvas = document.createElement("canvas");
+  canvas.width = g.w;
+  canvas.height = g.h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Mémoire insuffisante pour traiter cette image. Fermez d'autres applications et réessayez.");
+  ctx.fillStyle = BG_FALLBACK;
+  ctx.fillRect(0, 0, g.w, g.h);
+  drawBlurredCover(ctx, img, g.w, g.h);
+  ctx.fillStyle = BG_OVERLAY;
+  ctx.fillRect(0, 0, g.w, g.h);
+  const r = containRect(sw, sh, g.main);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, r.x, r.y, r.w, r.h);
+  return { blob: await canvasToBlob(canvas, "image/jpeg", 0.9), canvas, bgAspect };
 }
 
 /** JPEG de l'affiche (fond blanc pour la transparence) depuis une image déjà décodée. */
@@ -432,6 +451,8 @@ export type RenderTicketOptions = {
   status?: TicketStatus;
   /** facteur d'échelle du canevas (aperçu plus léger : 0.5) */
   scale?: number;
+  /** ratio de la créa de catégorie (null = affiche de l'événement, ticket 1920×1080) */
+  bgAspect?: number | null;
 };
 
 function drawFallbackBg(ctx: CanvasRenderingContext2D) {
@@ -446,19 +467,22 @@ function drawFallbackBg(ctx: CanvasRenderingContext2D) {
 }
 
 /**
- * Fond du ticket. Un fond 16:9 couvre tout le ticket ; un ANCIEN fond portrait (1080×1920)
+ * Fond du ticket. Un fond déjà au format du ticket couvre tout ; un ANCIEN fond portrait (1080×1920)
  * est posé entier en « contain » dans la zone principale, sur fond sombre, sans déformation.
  */
-function drawBackground(ctx: CanvasRenderingContext2D, bg: Drawable | null) {
-  if (!bg) return drawFallbackBg(ctx);
+function drawBackground(ctx: CanvasRenderingContext2D, bg: Drawable | null, g: TicketGeometry) {
+  if (!bg) {
+    drawFallbackBg(ctx);
+    return;
+  }
   const { w, h } = sizeOf(bg);
   if (w / h >= LANDSCAPE_MIN_RATIO) {
-    ctx.drawImage(bg, 0, 0, TICKET_W, TICKET_H);
+    ctx.drawImage(bg, 0, 0, g.w, g.h);
     return;
   }
   ctx.fillStyle = BG_FALLBACK;
-  ctx.fillRect(0, 0, TICKET_W, TICKET_H);
-  const r = containRect(w, h, MAIN);
+  ctx.fillRect(0, 0, g.w, g.h);
+  const r = containRect(w, h, g.main);
   ctx.drawImage(bg, r.x, r.y, r.w, r.h);
 }
 
@@ -469,15 +493,17 @@ function withAlpha(ctx: CanvasRenderingContext2D, alpha: number, fn: () => void)
   ctx.globalAlpha = prev;
 }
 
-function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
+function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts, g: TicketGeometry) {
+  const card = g.qrCard;
+  const q = g.qr;
   // carte blanche arrondie : zone de silence généreuse, lisible de nuit
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.45)";
   ctx.shadowBlur = 30;
   ctx.shadowOffsetY = 8;
   ctx.beginPath();
-  roundRectPath(ctx, QR_CARD.x, QR_CARD.y, QR_CARD.size, QR_CARD.size, QR_CARD.radius);
-  ctx.fillStyle = QR_CARD.fill;
+  roundRectPath(ctx, card.x, card.y, card.size, card.size, card.radius);
+  ctx.fillStyle = card.fill;
   ctx.fill();
   ctx.restore();
   if (!payload.trim()) {
@@ -485,13 +511,13 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
     ctx.fillStyle = "#6B6B7B";
     ctx.font = `700 30px ${fonts.sans}`;
     ctx.textAlign = "center";
-    ctx.fillText("QR désactivé", QR.x + QR.size / 2, QR.y + QR.size / 2 + 10);
+    ctx.fillText("QR désactivé", q.x + q.size / 2, q.y + q.size / 2 + 10);
     ctx.textAlign = "left";
     return;
   }
-  const qr = QRCode.create(payload, { errorCorrectionLevel: QR.errorCorrection });
+  const qr = QRCode.create(payload, { errorCorrectionLevel: q.errorCorrection });
   const count = qr.modules.size;
-  const cell = QR.size / (count + QR.margin * 2);
+  const cell = q.size / (count + q.margin * 2);
   // un seul chemin → aucun liseré entre modules voisins
   const p = new Path2D();
   for (let r = 0; r < count; r++) {
@@ -500,7 +526,7 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
       const dark = c < count && qr.modules.get(r, c);
       if (dark && runStart < 0) runStart = c;
       if (!dark && runStart >= 0) {
-        p.rect(QR.x + (QR.margin + runStart) * cell, QR.y + (QR.margin + r) * cell, (c - runStart) * cell, cell + 0.35);
+        p.rect(q.x + (q.margin + runStart) * cell, q.y + (q.margin + r) * cell, (c - runStart) * cell, cell + 0.35);
         runStart = -1;
       }
     }
@@ -510,42 +536,45 @@ function drawQr(ctx: CanvasRenderingContext2D, payload: string, fonts: Fonts) {
 }
 
 /** Talon assombri + perforation verticale + encoches découpées (transparentes) en haut et en bas. */
-function drawStub(ctx: CanvasRenderingContext2D) {
-  withAlpha(ctx, STUB.shadeOpacity, () => {
-    ctx.fillStyle = STUB.shade;
-    ctx.fillRect(STUB.x, STUB.y, STUB.w, STUB.h);
+function drawStub(ctx: CanvasRenderingContext2D, g: TicketGeometry) {
+  withAlpha(ctx, g.stub.shadeOpacity, () => {
+    ctx.fillStyle = g.stub.shade;
+    ctx.fillRect(g.stub.x, 0, g.stub.w, g.h);
   });
-  const nr = PERFORATION.notchRadius;
+  const pf = g.perforation;
+  const nr = pf.notchRadius;
   ctx.save();
-  ctx.strokeStyle = PERFORATION.color;
-  ctx.globalAlpha = PERFORATION.opacity;
-  ctx.lineWidth = PERFORATION.width;
+  ctx.strokeStyle = pf.color;
+  ctx.globalAlpha = pf.opacity;
+  ctx.lineWidth = pf.width;
   ctx.lineCap = "round";
-  ctx.setLineDash([PERFORATION.dash, PERFORATION.gap]);
+  ctx.setLineDash([pf.dash, pf.gap]);
   ctx.beginPath();
-  ctx.moveTo(PERFORATION.x, nr + 14);
-  ctx.lineTo(PERFORATION.x, TICKET_H - nr - 14);
+  ctx.moveTo(pf.x, nr + 14);
+  ctx.lineTo(pf.x, g.h - nr - 14);
   ctx.stroke();
   ctx.restore();
   ctx.save();
   ctx.globalCompositeOperation = "destination-out";
   ctx.beginPath();
-  ctx.arc(PERFORATION.x, 0, nr, 0, Math.PI * 2);
-  ctx.moveTo(PERFORATION.x + nr, TICKET_H);
-  ctx.arc(PERFORATION.x, TICKET_H, nr, 0, Math.PI * 2);
+  ctx.arc(pf.x, 0, nr, 0, Math.PI * 2);
+  ctx.moveTo(pf.x + nr, g.h);
+  ctx.arc(pf.x, g.h, nr, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-function drawStamp(ctx: CanvasRenderingContext2D, status: TicketStatus, fonts: Fonts) {
+function drawStamp(ctx: CanvasRenderingContext2D, status: TicketStatus, fonts: Fonts, g: TicketGeometry) {
   if (status === "valid") return;
   const label = status === "used" ? "UTILISÉ" : "ANNULÉ";
   const color = status === "used" ? "#C8102E" : "#B45309";
+  const k = Math.min(1, g.h / TICKET_H);
   ctx.save();
   ctx.fillStyle = "rgba(11,11,18,0.35)";
-  ctx.fillRect(0, 0, TICKET_W, TICKET_H);
-  ctx.translate(MAIN.w / 2, TICKET_H / 2);
+  ctx.fillRect(0, 0, g.w, g.h);
+  ctx.translate(g.main.w / 2, g.h / 2);
   ctx.rotate(-0.18);
+  ctx.scale(k, k);
   ctx.font = `800 150px ${fonts.display}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -562,91 +591,114 @@ function drawStamp(ctx: CanvasRenderingContext2D, status: TicketStatus, fonts: F
   ctx.restore();
 }
 
-/** Dessine un ticket complet sur `canvas` (redimensionné à 1920×1080 × scale). */
+/** Dessine un ticket complet sur `canvas` (1920 × hauteur de la géométrie, × scale). */
 export async function renderTicket(canvas: HTMLCanvasElement, o: RenderTicketOptions): Promise<void> {
   const fonts = await ensureFonts();
+  const g = ticketGeometry(o.bgAspect ?? null);
   const scale = o.scale ?? 1;
-  canvas.width = Math.round(TICKET_W * scale);
-  canvas.height = Math.round(TICKET_H * scale);
+  canvas.width = Math.round(g.w * scale);
+  canvas.height = Math.round(g.h * scale);
   const ctx = canvas.getContext("2d")!;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.imageSmoothingQuality = "high";
   // Convention partagée avec src/server/pdf.ts : `y` des textes = lignes de base, `y` des formes = bord haut.
   ctx.textBaseline = "alphabetic";
 
-  drawBackground(ctx, o.bg);
-  drawStub(ctx);
-  drawQr(ctx, o.qrPayload ?? "", fonts);
+  drawBackground(ctx, o.bg, g);
+  drawStub(ctx, g);
+  drawQr(ctx, o.qrPayload ?? "", fonts, g);
 
-  // code lisible sous le QR
-  ctx.fillStyle = CODE_UNDER_QR.color;
-  ctx.font = `${CODE_UNDER_QR.weight} ${CODE_UNDER_QR.size}px ${fonts.mono}`;
-  drawSpacedText(ctx, o.code, QR_CARD.x + QR_CARD.size / 2, CODE_UNDER_QR.y, CODE_UNDER_QR.letterSpacing);
-
-  const tx = TEXT.x;
-  const maxW = TEXT.maxW;
-  ctx.textAlign = "left";
-  // léger halo sombre sous les textes blancs (contraste garanti sur n'importe quelle affiche)
-  ctx.shadowColor = "rgba(0,0,0,0.5)";
-  ctx.shadowBlur = 8;
-
-  const en = TEXT.eventName;
-  ctx.font = `${en.weight} ${en.size}px ${fonts.display}`;
-  ctx.fillStyle = en.color;
-  wrapLines(ctx, o.eventName, maxW, en.maxLines).forEach((l, i) => ctx.fillText(l, tx, en.y + i * en.lineHeight));
-
-  const meta = TEXT.meta;
-  ctx.font = `${meta.weight} ${meta.size}px ${fonts.sans}`;
-  const d = new Date(o.startsAt);
-  const dateLine = Number.isNaN(d.getTime()) ? "" : formatEventDate(o.startsAt);
-  withAlpha(ctx, meta.opacity, () => {
-    ctx.fillStyle = meta.color;
-    ctx.fillText(ellipsize(ctx, dateLine, maxW), tx, meta.y);
-    ctx.fillText(ellipsize(ctx, o.venue, maxW), tx, meta.y + meta.lineHeight);
-  });
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = "transparent";
-
-  const b = TEXT.badge;
-  ctx.font = `${b.weight} ${b.size}px ${fonts.display}`;
-  const badgeText = ellipsize(ctx, o.typeName || "Ticket", maxW - b.padX * 2);
-  const bw = Math.min(maxW, ctx.measureText(badgeText).width + b.padX * 2);
-  ctx.beginPath();
-  roundRectPath(ctx, tx, b.y, bw, b.h, b.radius);
-  ctx.fillStyle = o.color;
-  ctx.fill();
-  ctx.fillStyle = readableOn(o.color);
-  ctx.fillText(badgeText, tx + b.padX, b.y + b.h / 2 + b.size * 0.35);
-
-  ctx.shadowColor = "rgba(0,0,0,0.5)";
-  ctx.shadowBlur = 8;
-  const pr = TEXT.price;
+  const tx = g.text.x;
+  const maxW = g.text.maxW;
   const priceText = o.kind === "invite" ? "INVITÉ" : formatPrice(o.price);
-  let priceSize: number = pr.size;
-  ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
-  while (priceSize > 24 && ctx.measureText(priceText).width > maxW) {
-    priceSize -= 2;
-    ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
+  const shadowOn = () => {
+    ctx.shadowColor = "rgba(0,0,0,0.5)";
+    ctx.shadowBlur = 8;
+  };
+  const shadowOff = () => {
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = "transparent";
+  };
+
+  // code lisible sous le QR (talon compact : « CODE · N° 0042 »)
+  const cu = g.codeUnderQr;
+  ctx.fillStyle = cu.color;
+  ctx.font = `${cu.weight} ${cu.size}px ${fonts.mono}`;
+  const codeText = cu.withSerial ? `${o.code} · ${formatSerial(o.serial)}` : o.code;
+  drawSpacedText(ctx, codeText, g.qrCard.x + g.qrCard.size / 2, cu.y, cu.letterSpacing);
+
+  ctx.textAlign = "left";
+  shadowOn();
+  if (g.headline) {
+    // talon compact : « Catégorie · Prix »
+    const hl = g.headline;
+    ctx.font = `${hl.weight} ${hl.size}px ${fonts.display}`;
+    ctx.fillStyle = hl.color;
+    ctx.fillText(ellipsize(ctx, `${o.typeName || "Ticket"} · ${priceText}`, maxW), tx, hl.y);
   }
-  ctx.fillStyle = pr.color;
-  ctx.fillText(ellipsize(ctx, priceText, maxW), tx, pr.y);
+  if (g.eventName) {
+    const en = g.eventName;
+    ctx.font = `${en.weight} ${en.size}px ${fonts.display}`;
+    ctx.fillStyle = en.color;
+    wrapLines(ctx, o.eventName, maxW, en.maxLines).forEach((l, i) => ctx.fillText(l, tx, en.y + i * en.lineHeight));
+  }
+  if (g.meta) {
+    const meta = g.meta;
+    ctx.font = `${meta.weight} ${meta.size}px ${fonts.sans}`;
+    const d = new Date(o.startsAt);
+    const dateLine = Number.isNaN(d.getTime()) ? "" : formatEventDate(o.startsAt);
+    withAlpha(ctx, meta.opacity, () => {
+      ctx.fillStyle = meta.color;
+      ctx.fillText(ellipsize(ctx, dateLine, maxW), tx, meta.y);
+      if (meta.lines === 2) ctx.fillText(ellipsize(ctx, o.venue, maxW), tx, meta.y + meta.lineHeight);
+    });
+  }
+  shadowOff();
 
-  const se = TEXT.serial;
-  ctx.font = `${se.weight} ${se.size}px ${fonts.mono}`;
-  withAlpha(ctx, se.opacity, () => {
-    ctx.fillStyle = se.color;
-    ctx.fillText(formatSerial(o.serial), tx, se.y);
-  });
+  if (g.badge) {
+    const b = g.badge;
+    ctx.font = `${b.weight} ${b.size}px ${fonts.display}`;
+    const badgeText = ellipsize(ctx, o.typeName || "Ticket", maxW - b.padX * 2);
+    const bw = Math.min(maxW, ctx.measureText(badgeText).width + b.padX * 2);
+    ctx.beginPath();
+    roundRectPath(ctx, tx, b.y, bw, b.h, b.radius);
+    ctx.fillStyle = o.color;
+    ctx.fill();
+    ctx.fillStyle = readableOn(o.color);
+    ctx.fillText(badgeText, tx + b.padX, b.y + b.h / 2 + b.size * 0.35);
+  }
 
-  ctx.font = `500 ${FOOTER.size}px ${fonts.sans}`;
-  withAlpha(ctx, FOOTER.opacity, () => {
-    ctx.fillStyle = FOOTER.color;
-    ctx.fillText(FOOTER.text, tx, FOOTER.y);
-  });
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = "transparent";
+  shadowOn();
+  if (g.price) {
+    const pr = g.price;
+    let priceSize: number = pr.size;
+    ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
+    while (priceSize > 24 && ctx.measureText(priceText).width > maxW) {
+      priceSize -= 2;
+      ctx.font = `${pr.weight} ${priceSize}px ${fonts.display}`;
+    }
+    ctx.fillStyle = pr.color;
+    ctx.fillText(ellipsize(ctx, priceText, maxW), tx, pr.y);
+  }
+  if (g.serial) {
+    const se = g.serial;
+    ctx.font = `${se.weight} ${se.size}px ${fonts.mono}`;
+    withAlpha(ctx, se.opacity, () => {
+      ctx.fillStyle = se.color;
+      ctx.fillText(formatSerial(o.serial), tx, se.y);
+    });
+  }
+  if (g.footer) {
+    const ft = g.footer;
+    ctx.font = `500 ${ft.size}px ${fonts.sans}`;
+    withAlpha(ctx, ft.opacity, () => {
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, tx, ft.y);
+    });
+  }
+  shadowOff();
 
-  if (o.status && o.status !== "valid") drawStamp(ctx, o.status, fonts);
+  if (o.status && o.status !== "valid") drawStamp(ctx, o.status, fonts, g);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 

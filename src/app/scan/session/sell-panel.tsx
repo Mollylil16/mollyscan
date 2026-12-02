@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/components/ui/cn";
 import { WhatsAppIcon } from "@/components/brand";
 import { TicketCanvas } from "@/components/ticket/ticket-canvas";
+import { creaOf } from "@/components/event-wizard/creative-picker";
 
 type Sellable = ScannerSessionDTO["sellableTypes"][number];
 
@@ -25,11 +26,14 @@ function SoldTicketPreview({ code, bgUrl }: { code: string; bgUrl: string | null
   useEffect(() => {
     let alive = true;
     api<PublicTicketDTO>(`/api/tickets/${encodeURIComponent(code)}`)
-      .then((t) => alive && setTicket(t))
+      .then((t) => {
+        if (!alive) return;
+        setTicket(t);
+        const url = creaOf(t).ticketBgUrl || bgUrl;
+        if (url) loadRemoteImage(url).then((b) => alive && setBg(b)).catch(() => alive && setBg(null));
+        else setBg(null);
+      })
       .catch(() => {});
-    const url = bgUrl;
-    if (url) loadRemoteImage(url).then((b) => alive && setBg(b)).catch(() => alive && setBg(null));
-    else queueMicrotask(() => alive && setBg(null));
     return () => {
       alive = false;
     };
@@ -39,6 +43,7 @@ function SoldTicketPreview({ code, bgUrl }: { code: string; bgUrl: string | null
   return (
     <TicketCanvas
       bg={bg}
+      bgAspect={creaOf(ticket).bgAspect ?? null}
       scale={0.5}
       label={`Ticket ${ticket.typeName} numéro ${ticket.serial}`}
       eventName={ticket.event.name}

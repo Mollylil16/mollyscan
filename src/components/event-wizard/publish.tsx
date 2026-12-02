@@ -7,15 +7,17 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { api, ApiClientError, errorMessage } from "@/lib/client/api";
 import { supabase } from "@/lib/client/auth";
-import type { AttachPosterInput, CreateEventInput, EventDTO } from "@/types/contracts";
+import type { AttachPosterInput, CreateEventInput, EventDTO, UpdateOnlineSalesInput } from "@/types/contracts";
 import type { PosterDraft } from "./draft";
+import type { CreaDraft } from "./creative-picker";
 
-export type PublishStep = "create" | "upload" | "attach" | "generate";
-const ORDER: PublishStep[] = ["create", "upload", "attach", "generate"];
+export type PublishStep = "create" | "upload" | "attach" | "creatives" | "generate";
+const ORDER: PublishStep[] = ["create", "upload", "attach", "creatives", "generate"];
 const LABELS: Record<PublishStep, string> = {
   create: "Création de l'événement",
   upload: "Envoi de l'affiche et du fond de ticket",
   attach: "Association au ticket",
+  creatives: "Créas des catégories",
   generate: "Génération des QR codes uniques",
 };
 
@@ -56,7 +58,13 @@ export function usePublish({
   existingEventId,
   onDone,
   resumePath,
+  enableOnline,
+  creatives,
 }: {
+  /** créas par catégorie, repérées par l'ordre des catégories */
+  creatives?: { index: number; crea: CreaDraft }[];
+  /** active la vente en ligne (PATCH /online) une fois les tickets générés */
+  enableOnline?: boolean;
   input: CreateEventInput | null;
   poster: PosterDraft | null;
   existingEventId?: string;
@@ -67,6 +75,24 @@ export function usePublish({
   const [state, setState] = useState<PublishState>({ status: "idle" });
   const eventIdRef = useRef<string | null>(existingEventId ?? null);
   const running = useRef(false);
+
+  /** non bloquant : en cas d'échec, l'organisateur l'active depuis l'onglet « Vente en ligne » */
+  const activateOnline = useCallback(
+    async (ev: EventDTO | null) => {
+      if (!enableOnline || !eventIdRef.current) return;
+      try {
+        const event = ev ?? (await api<{ event: EventDTO }>(`/api/events/${eventIdRef.current}`)).event;
+        const body: UpdateOnlineSalesInput = {
+          enabled: true,
+          quotas: event.ticketTypes.filter((t) => t.kind === "paid").map((t) => ({ ticketTypeId: t.id, onlineQuantity: t.onlineQuantity ?? 0 })),
+        };
+        await api(`/api/events/${eventIdRef.current}/online`, { method: "PATCH", body });
+      } catch {
+        /* activation manuelle possible ensuite */
+      }
+    },
+    [enableOnline],
+  );
 
   const run = useCallback(
     async (from: PublishStep = eventIdRef.current ? "upload" : "create") => {
@@ -87,6 +113,20 @@ export function usePublish({
             const base = `${auth.user.id}/${eventIdRef.current}`;
             await uploadWithRetry(`${base}/poster.jpg`, poster!.poster);
             await uploadWithRetry(`${base}/ticket-bg.jpg`, poster!.background);
+          } else if (step === "creatives") {
+            if (!creatives?.length) continue;
+            const { event } = await api<{ event: EventDTO }>(`/api/events/${eventIdRef.current}`);
+            const types = [...event.ticketTypes].sort((a, b) => a.sort - b.sort);
+            for (const { index, crea } of creatives) {
+              const type = types[index];
+              if (!type) continue;
+              const base = `${auth.user.id}/${eventIdRef.current}/types/${type.id}`;
+              await uploadWithRetry(`${base}-poster.jpg`, crea.poster);
+              await uploadWithRetry(`${base}-bg.jpg`, crea.background);
+              await api(`/api/events/${eventIdRef.current}/ticket-types/${type.id}/poster`, {
+                body: { posterPath: `${base}-poster.jpg`, ticketBgPath: `${base}-bg.jpg`, bgAspect: crea.bgAspect },
+              });
+            }
           } else if (step === "attach") {
             const base = `${auth.user.id}/${eventIdRef.current}`;
             const body: AttachPosterInput = { posterPath: `${base}/poster.jpg`, ticketBgPath: `${base}/ticket-bg.jpg` };
@@ -98,10 +138,12 @@ export function usePublish({
                 body: {},
                 timeoutMs: 120_000,
               });
+              await activateOnline(res.event);
               setState({ status: "done", eventId: eventIdRef.current!, generated: res.generated });
               onDone?.();
             } catch (e) {
               if (e instanceof ApiClientError && e.status === 409) {
+                await activateOnline(null);
                 setState({ status: "done", eventId: eventIdRef.current!, generated: null });
                 onDone?.();
               } else throw e;
@@ -123,7 +165,7 @@ export function usePublish({
         running.current = false;
       }
     },
-    [input, poster, onDone],
+    [input, poster, onDone, activateOnline, creatives],
   );
 
   return { state, run, resumePath };

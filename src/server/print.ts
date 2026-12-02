@@ -4,9 +4,9 @@ import { PRINT_PART_SIZE } from "@/lib/ticket-layout";
 import type { PrintInfoDTO } from "@/types/contracts";
 import { ticketQrPayload } from "./crypto";
 import { admin, fetchAll, POSTERS_BUCKET } from "./db";
-import { loadTicketTypes } from "./events";
+import { aspectOf, loadTicketTypes } from "./events";
 import { conflict, dbError, HttpError } from "./http";
-import { renderTicketsPdf, type PdfLayout } from "./pdf";
+import { renderTicketsPdf, type PdfBackground, type PdfLayout } from "./pdf";
 import type { EventRow, TicketRow } from "./rows";
 
 /**
@@ -74,7 +74,18 @@ export async function preparePrintPart(event: EventRow, part: number, typeId?: s
         downloadBackground(event.ticket_bg_path),
       ]);
       const typeMap = new Map((types.get(event.id) ?? []).map((t) => [t.id, t]));
+      // créas des catégories présentes dans cette partie (chacune téléchargée et intégrée une fois)
+      const present = [...new Set(tickets.map((t) => t.ticket_type_id))]
+        .map((id) => typeMap.get(id))
+        .filter((t) => !!t?.ticket_bg_path);
+      const typeBackgrounds: Record<string, PdfBackground> = {};
+      await Promise.all(
+        present.map(async (t) => {
+          typeBackgrounds[t!.id] = { bytes: await downloadBackground(t!.ticket_bg_path), aspect: aspectOf(t!) };
+        }),
+      );
       return renderTicketsPdf({
+        typeBackgrounds,
         event: { name: event.name, venue: event.venue, startsAt: event.starts_at },
         background,
         layout,
@@ -87,6 +98,7 @@ export async function preparePrintPart(event: EventRow, part: number, typeId?: s
             kind: type?.kind ?? "paid",
             price: type?.price ?? null,
             color: type?.color ?? "#7C5CFF",
+            bgKey: t.ticket_type_id,
             qrPayload: ticketQrPayload(event.id, t.code),
           };
         }),

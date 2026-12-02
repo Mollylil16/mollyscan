@@ -26,6 +26,11 @@ export interface TicketTypeDTO {
   quantity: number;
   /** quota vendu en ligne, en plus des imprimés (0 = pas de vente en ligne ; toujours 0 pour invite) */
   onlineQuantity?: number;
+  /** créa propre à la catégorie (URLs signées) ; null => affiche de l'événement */
+  posterUrl?: string | null;
+  ticketBgUrl?: string | null;
+  /** largeur/hauteur de la créa (gabarit à hauteur variable, voir ticketGeometry) */
+  bgAspect?: number | null;
   color: string; // hex, ex. "#7C5CFF"
   sort: number;
 }
@@ -75,6 +80,8 @@ export interface EventStatsDTO {
   /** entrées par tranche de 15 min, pour le graphique d'affluence */
   entriesTimeline: { bucket: string; count: number }[];
   byScanner: { scannerId: string; label: string; scans: number; sales: number; cash: number; wave: number }[];
+  /** vente en ligne : billets émis (hors annulés), recette des commandes confirmées, commandes en attente */
+  online?: { count: number; revenue: number; pending: number };
 }
 
 export interface ScanLogDTO {
@@ -145,6 +152,14 @@ export type UpdateEventInput = Partial<CreateEventInput>;
 export interface AttachPosterInput {
   posterPath: string;
   ticketBgPath: string; // PNG/JPEG 1920x1080 (16:9) composé côté client
+}
+
+// POST   /api/events/:id/ticket-types/:typeId/poster -> { event: EventDTO }  (créa de la catégorie ; brouillon ou publié)
+// DELETE /api/events/:id/ticket-types/:typeId/poster -> { event: EventDTO }  (retour à l'affiche de l'événement)
+export interface AttachTypePosterInput {
+  posterPath: string; // créa d'origine, sous `${userId}/${eventId}/`
+  ticketBgPath: string; // fond composé PNG/JPEG 1920 × round(1440 / bgAspect), même dossier
+  bgAspect: number; // largeur/hauteur de la créa (0,5..10)
 }
 
 // POST /api/events/:id/generate -> { event: EventDTO; generated: number }
@@ -285,7 +300,8 @@ export interface PublicTicketDTO {
   price: number | null;
   color: string;
   buyerName: string | null;
-  event: { name: string; venue: string; startsAt: string; ticketBgUrl: string | null };
+  /** ticketBgUrl = fond résolu (créa de la catégorie sinon événement) */
+  event: { name: string; venue: string; startsAt: string; ticketBgUrl: string | null; bgAspect?: number | null };
 }
 
 // ---------- Vente en ligne (paiement Wave manuel vérifié par l'organisateur) ----------
@@ -302,6 +318,9 @@ export interface OnlineTypeDTO {
   color: string;
   /** places en ligne restantes (quota - confirmées - en attente non expirées) */
   remaining: number;
+  /** fond de la catégorie s'il a sa créa, sinon celui de l'événement */
+  ticketBgUrl?: string | null;
+  bgAspect?: number | null;
 }
 
 // GET /api/public/events/:slug -> PublicEventDTO   (404 si vente en ligne désactivée ou événement passé)
@@ -334,7 +353,8 @@ export interface PublicOrderDTO {
   token: string;
   status: OrderStatus;
   createdAt: string;
-  event: { name: string; venue: string; startsAt: string; ticketBgUrl: string | null };
+  /** ticketBgUrl = fond résolu (créa de la catégorie sinon événement) ; bgAspect non null => gabarit à hauteur variable */
+  event: { name: string; venue: string; startsAt: string; ticketBgUrl: string | null; bgAspect?: number | null };
   typeName: string;
   quantity: number;
   amount: number;

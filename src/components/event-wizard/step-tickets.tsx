@@ -1,18 +1,21 @@
 "use client";
 
 import { AnimatePresence, m } from "motion/react";
-import { Check, Crown, Minus, Plus, Tag, Trash2 } from "lucide-react";
+import { Check, Crown, Globe, Minus, Plus, Tag, Trash2, TriangleAlert } from "lucide-react";
 import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
 import { formatFCFA, formatLocalPhone } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Field, TextField, inputClass } from "@/components/ui/field";
-import { Segmented, Switch } from "@/components/ui/misc";
+import { Switch } from "@/components/ui/misc";
+import { CreativePicker, type CreaDraft } from "./creative-picker";
 import { cn } from "@/components/ui/cn";
 import {
   MAX_PER_TYPE,
   formatDigits,
+  looksPaidName,
   newCategory,
   nextPaidColor,
+  totalOnline,
   potentialRevenue,
   totalTickets,
   type CategoryDraft,
@@ -41,7 +44,15 @@ function CategoryCard({
   onChange,
   onRemove,
   usedColors,
+  onlineEnabled,
+  creative,
+  onCreative,
+  preview,
 }: {
+  onlineEnabled: boolean;
+  creative: CreaDraft | null;
+  onCreative: (c: CreaDraft | null) => void;
+  preview: { eventName: string; startsAt: string; venue: string };
   cat: CategoryDraft;
   index: number;
   errors?: TicketsErrors["byKey"][string];
@@ -82,27 +93,60 @@ function CategoryCard({
         )}
       </div>
 
-      <Segmented
-        className="mt-4"
-        label="Type de ticket"
-        value={cat.kind}
-        onChange={(kind) =>
-          onChange({
-            ...cat,
-            kind,
-            color: kind === "invite" ? INVITE_COLOR : cat.color === INVITE_COLOR ? nextPaidColor(usedColors) : cat.color,
-            name: kind === "invite" && !cat.name.trim() ? "Invités" : cat.name,
-          })
-        }
-        options={[
-          { value: "paid", label: <><Tag className="size-4" aria-hidden /> Payant</> },
-          { value: "invite", label: <><Crown className="size-4" aria-hidden /> Invité spécial</> },
-        ]}
-      />
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Type de billet</legend>
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label={`Type de la catégorie ${cat.name || index + 1}`}>
+          {(
+            [
+              { v: "paid", icon: Tag, title: "Payant", sub: "Prix en FCFA" },
+              { v: "invite", icon: Crown, title: "Invité spécial", sub: "Gratuit, imprimé « INVITÉ »" },
+            ] as const
+          ).map((o) => {
+            const on = cat.kind === o.v;
+            return (
+              <button
+                key={o.v}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() =>
+                  on
+                    ? undefined
+                    : onChange({
+                        ...cat,
+                        kind: o.v,
+                        color: o.v === "invite" ? INVITE_COLOR : cat.color === INVITE_COLOR ? nextPaidColor(usedColors) : cat.color,
+                        name: o.v === "invite" && !cat.name.trim() ? "Invités" : cat.name,
+                      })
+                }
+                className={cn(
+                  "flex min-h-16 flex-col items-start justify-center rounded-2xl border-2 px-3 py-2 text-left transition-colors",
+                  on ? "border-accent bg-[rgb(124_92_255/0.14)]" : "border-line-strong hover:border-line-strong hover:bg-surface-3",
+                )}
+              >
+                <span className="flex items-center gap-1.5 text-[15px] font-bold">
+                  <span className={cn("inline-flex size-4 items-center justify-center rounded-full border-2", on ? "border-accent" : "border-subtle")} aria-hidden>
+                    {on && <span className="size-2 rounded-full bg-accent" />}
+                  </span>
+                  <o.icon className="size-4" aria-hidden />
+                  {o.title}
+                </span>
+                <span className="mt-0.5 pl-[22px] text-xs text-muted">{o.sub}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+      {cat.kind === "invite" && looksPaidName(cat.name) && (
+        <p role="alert" className="mt-3 flex items-start gap-2 rounded-2xl bg-[rgb(255_181_71/0.14)] px-3 py-2.5 text-sm font-medium text-warn">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          « {cat.name.trim()} » est réglé en Invité spécial : ces billets seront gratuits. Choisissez « Payant » si c&apos;est un tarif.
+        </p>
+      )}
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {cat.kind === "paid" ? (
-          <Field label="Prix" error={errors?.price}>
+          <Field label="Prix (obligatoire)" error={errors?.price}>
             {({ id, describedBy, invalid }) => (
               <div className="relative">
                 <input
@@ -128,7 +172,7 @@ function CategoryCard({
             </p>
           </div>
         )}
-        <Field label="Quantité" error={errors?.quantity}>
+        <Field label="Billets imprimés" error={errors?.quantity}>
           {({ id, describedBy, invalid }) => (
             <div className="flex items-stretch gap-2">
               <button
@@ -159,6 +203,36 @@ function CategoryCard({
             </div>
           )}
         </Field>
+      </div>
+
+      {cat.kind === "paid" && onlineEnabled && (
+        <TextField
+          className="mt-4"
+          label="Vendus en ligne"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="0"
+          value={cat.online}
+          onChange={(e) => onChange({ ...cat, online: e.target.value.replace(/\D/g, "").slice(0, 4).replace(/^0+(?=\d)/, "") })}
+          error={errors?.online}
+          hint="En plus des billets imprimés. Payés par Wave, vérifiés par vous."
+        />
+      )}
+
+      <div className="mt-4 rounded-2xl border border-dashed border-line-strong p-3">
+        <p className="text-sm font-medium">Créa spécifique à cette catégorie (si vous en avez une)</p>
+        <p className="mb-3 mt-0.5 text-xs text-muted">Ex. un visuel « PASS 5 000 F ». Sans créa, le billet utilise l&apos;affiche de l&apos;événement.</p>
+        <CreativePicker
+          value={creative}
+          onChange={onCreative}
+          preview={{
+            ...preview,
+            typeName: cat.name.trim(),
+            color: cat.color,
+            price: cat.kind === "paid" ? parseInt(cat.price || "0", 10) || 0 : null,
+            kind: cat.kind,
+          }}
+        />
       </div>
 
       <fieldset className="mt-4">
@@ -197,14 +271,21 @@ export function StepTickets({
   value,
   onChange,
   errors,
+  creatives,
+  onCreative,
+  preview,
 }: {
   value: TicketsDraft;
   onChange: (v: TicketsDraft) => void;
   errors: TicketsErrors;
+  creatives: Record<string, CreaDraft>;
+  onCreative: (key: string, c: CreaDraft | null) => void;
+  preview: { eventName: string; startsAt: string; venue: string };
 }) {
   const cats = value.categories;
   const total = totalTickets(cats);
-  const revenue = potentialRevenue(cats);
+  const online = totalOnline(cats, value.onlineEnabled);
+  const revenue = potentialRevenue(cats, value.onlineEnabled);
   const update = (key: string, c: CategoryDraft) => onChange({ ...value, categories: cats.map((x) => (x.key === key ? c : x)) });
   const remove = (key: string) => onChange({ ...value, categories: cats.filter((x) => x.key !== key) });
   const add = (kind: CategoryDraft["kind"]) => onChange({ ...value, categories: [...cats, newCategory(kind, cats)] });
@@ -223,6 +304,10 @@ export function StepTickets({
               onChange={(n) => update(c.key, n)}
               onRemove={() => remove(c.key)}
               usedColors={cats.map((x) => x.color)}
+              onlineEnabled={value.onlineEnabled}
+              creative={creatives[c.key] ?? null}
+              onCreative={(cr) => onCreative(c.key, cr)}
+              preview={preview}
             />
           ))}
         </AnimatePresence>
@@ -246,6 +331,7 @@ export function StepTickets({
           <p className="font-display text-2xl font-extrabold tabular">
             {nf.format(total)} ticket{total > 1 ? "s" : ""}
           </p>
+          <p className="text-sm text-muted">{online > 0 ? `imprimés · + ${nf.format(online)} en ligne` : "imprimés"}</p>
         </div>
         {revenue > 0 && (
           <div className="sm:text-right">
@@ -267,6 +353,26 @@ export function StepTickets({
 
       <div className="rounded-3xl border border-line bg-surface-2/60 p-4 sm:p-5">
         <Switch
+          checked={value.onlineEnabled}
+          onChange={(v) => onChange({ ...value, onlineEnabled: v })}
+          label="Activer la vente en ligne"
+          description="Une page publique à partager sur WhatsApp : l'acheteur paie par Wave, vous confirmez, il reçoit ses billets."
+        />
+        {value.onlineEnabled && (
+          <p className="mt-3 flex items-start gap-2 text-sm text-muted">
+            <Globe className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+            Indiquez « Vendus en ligne » dans chaque catégorie payante (quota séparé des billets imprimés).
+          </p>
+        )}
+        {errors.online && (
+          <p role="alert" className="mt-3 text-[13px] font-medium text-danger">
+            {errors.online}
+          </p>
+        )}
+      </div>
+
+      <div className="rounded-3xl border border-line bg-surface-2/60 p-4 sm:p-5">
+        <Switch
           checked={value.allowResale}
           onChange={(v) => onChange({ ...value, allowResale: v, resaleLimit: v && !value.resaleLimit ? "20" : value.resaleLimit })}
           label="Autoriser la revente sur place"
@@ -285,7 +391,7 @@ export function StepTickets({
             hint="Laissez vide pour ne pas limiter."
           />
         )}
-        {value.allowResale && (
+        {(value.allowResale || value.onlineEnabled) && (
           <TextField
             className="mt-4"
             label="Numéro Wave qui reçoit les paiements"
@@ -296,7 +402,7 @@ export function StepTickets({
             value={formatLocalPhone(value.waveNumber)}
             onChange={(e) => onChange({ ...value, waveNumber: e.target.value.replace(/\D/g, "").slice(0, 15) })}
             error={errors.waveNumber}
-            hint="Affiché en grand sur le téléphone des vendeurs."
+            hint="Affiché aux vendeurs et sur la page de vente en ligne."
           />
         )}
       </div>
