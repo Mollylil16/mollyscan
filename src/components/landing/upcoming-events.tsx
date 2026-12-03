@@ -18,7 +18,7 @@ export function UpcomingEvents() {
           <h2 id="a-venir" className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
             Événements à venir
           </h2>
-          <ButtonLink href="/evenements" variant="secondary">
+          <ButtonLink href="/agenda" variant="secondary">
             Voir tous les événements
             <ArrowRight className="size-4" aria-hidden />
           </ButtonLink>

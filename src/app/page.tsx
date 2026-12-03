@@ -69,7 +69,7 @@ export default function Home() {
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <Logo href={null} />
         <nav className="flex items-center gap-1 sm:gap-2" aria-label="Accès">
-          <ButtonLink href="/evenements" variant="ghost" size="sm" className="min-h-11">
+          <ButtonLink href="/agenda" variant="ghost" size="sm" className="min-h-11">
             Événements
           </ButtonLink>
           <span className="hidden sm:block">
