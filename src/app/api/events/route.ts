@@ -47,6 +47,7 @@ export const POST = handle(async (req: NextRequest) => {
       allow_resale: input.allowResale,
       resale_limit: input.resaleLimit ?? null,
       wave_number: input.waveNumber ?? null,
+      wave_pay_link: input.wavePayLink ?? null,
       // rejouer avec la même clé renvoie le brouillon déjà créé (double clic, réseau instable)
       client_ref: input.clientRef ?? null,
     },

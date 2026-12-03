@@ -9,9 +9,9 @@ import { api, ApiClientError, errorMessage } from "@/lib/client/api";
 import { useApi } from "@/lib/client/hooks";
 import { uuid } from "@/lib/client/ids";
 import { copyText } from "@/lib/client/share";
-import { formatEventDate, formatFCFA, formatLocalPhone, normalizePhone, ORDER_TTL_HOURS } from "@/lib/format";
+import { formatEventDate, formatFCFA, formatLocalPhone, normalizePhone, ORDER_TTL_HOURS, waveAmountLink } from "@/lib/format";
 import { Logo } from "@/components/brand";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
 import { ErrorState, Skeleton } from "@/components/ui/misc";
 import { cn } from "@/components/ui/cn";
@@ -231,6 +231,20 @@ export function ShopView({ params }: { params: Promise<{ slug: string }> }) {
                 {q} × {selected.name} · {ev.name}
               </p>
 
+              {ev.wavePayLink ? (
+                <section className="ring-signature mt-4 rounded-3xl p-5 text-center" aria-labelledby="payer">
+                  <h1 id="payer" className="text-[15px] font-medium text-muted">
+                    1. Payez avec Wave
+                  </h1>
+                  <ButtonLink href={waveAmountLink(ev.wavePayLink, amount)} external variant="glow" size="xl" block className="mt-3 whitespace-normal">
+                    <Wallet className="size-6 shrink-0" aria-hidden />
+                    Payer {formatFCFA(amount)} avec Wave
+                  </ButtonLink>
+                  <p className="mt-3 text-sm leading-relaxed text-muted">
+                    Wave s&apos;ouvre avec le montant déjà rempli ; revenez ici ensuite pour saisir la référence de transaction.
+                  </p>
+                </section>
+              ) : (
               <section className="ring-signature mt-4 rounded-3xl p-5 text-center" aria-labelledby="payer">
                 <h1 id="payer" className="text-[15px] font-medium text-muted">
                   1. Envoyez par Wave
@@ -249,6 +263,7 @@ export function ShopView({ params }: { params: Promise<{ slug: string }> }) {
                   </Button>
                 </div>
               </section>
+              )}
 
               <form onSubmit={submit} noValidate className="mt-6 flex flex-col gap-4">
                 <h2 className="font-display text-lg font-bold">2. Indiquez votre paiement</h2>

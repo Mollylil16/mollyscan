@@ -7,7 +7,8 @@ import type { PublicTicketDTO, ScannerSessionDTO, SellInput, SellResponseDTO } f
 import { api, ApiClientError, errorMessage } from "@/lib/client/api";
 import { loadRemoteImage } from "@/lib/client/ticket-canvas";
 import { copyText } from "@/lib/client/share";
-import { DEFAULT_WAVE_NUMBER, formatFCFA, formatLocalPhone, normalizePhone } from "@/lib/format";
+import { DEFAULT_WAVE_NUMBER, formatFCFA, formatLocalPhone, normalizePhone, waveAmountLink } from "@/lib/format";
+import QRCode from "qrcode";
 import { uuid } from "@/lib/client/ids";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { TextField } from "@/components/ui/field";
@@ -84,6 +85,7 @@ export function SellPanel({
   // une clé par formulaire : tout nouvel essai (réseau coupé, double appui) renvoie la MÊME vente
   const [idemKey, setIdemKey] = useState(() => uuid());
   const wave = session.event.waveNumber || DEFAULT_WAVE_NUMBER;
+  const payLink = session.event.wavePayLink ?? null;
   const formRef = useRef<HTMLFormElement>(null);
 
   const selected: Sellable | undefined = types.find((t) => t.id === typeId);
@@ -174,6 +176,24 @@ export function SellPanel({
 
   return (
     <form ref={formRef} onSubmit={submit} className="mx-auto w-full max-w-lg px-4 pb-8 pt-4" noValidate>
+      {payLink && selected ? (
+        <div className="ring-signature rounded-3xl p-4 text-center">
+          <p className="text-sm font-medium text-muted">Faites scanner ce QR par le client avec Wave :</p>
+          <p className="mt-1 font-display text-2xl font-extrabold tabular">{formatFCFA(selected.price)}</p>
+          <canvas
+            key={waveAmountLink(payLink, selected.price)}
+            ref={(c) => {
+              if (c) void QRCode.toCanvas(c, waveAmountLink(payLink, selected.price), { errorCorrectionLevel: "M", margin: 2, width: 560 });
+            }}
+            role="img"
+            aria-label={`QR de paiement Wave de ${formatFCFA(selected.price)}`}
+            className="mx-auto mt-3 aspect-square w-full max-w-[240px] rounded-2xl bg-white"
+          />
+          <ButtonLink href={waveAmountLink(payLink, selected.price)} external variant="secondary" className="mt-3">
+            Ouvrir le lien Wave
+          </ButtonLink>
+        </div>
+      ) : (
       <div className="ring-signature rounded-3xl p-4 text-center">
         <p className="text-sm font-medium text-muted">Faire payer sur Wave :</p>
         <p className="mt-1 font-mono text-[32px] font-bold leading-none tracking-wider tabular">{formatLocalPhone(wave)}</p>
@@ -186,6 +206,7 @@ export function SellPanel({
           Copier le numéro
         </Button>
       </div>
+      )}
       <h2 className="mt-6 font-display text-xl font-bold">Vendre un ticket</h2>
       <fieldset className="mt-4">
         <legend className="text-sm font-medium">Catégorie</legend>

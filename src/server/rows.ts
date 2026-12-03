@@ -28,6 +28,8 @@ export interface EventRow {
   generated_at: string | null;
   /** numéro Wave de l'événement (chiffres), null => DEFAULT_WAVE_NUMBER */
   wave_number: string | null;
+  /** lien de paiement Wave Business (https://pay.wave.com/...), sans paramètres */
+  wave_pay_link: string | null;
   online_sales_enabled: boolean;
   /** identifiant public de la page de vente /e/:slug */
   slug: string;
@@ -38,7 +40,7 @@ export interface EventRow {
 }
 
 export const EVENT_COLUMNS =
-  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, online_sales_enabled, slug, city, listed, created_at";
+  "id, organizer_id, name, venue, starts_at, description, poster_path, ticket_bg_path, status, allow_resale, resale_limit, ticket_seq, generated_at, wave_number, wave_pay_link, online_sales_enabled, slug, city, listed, created_at";
 
 export interface TicketTypeRow {
   id: string;

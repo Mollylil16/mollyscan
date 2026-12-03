@@ -50,6 +50,7 @@ export async function buildScannerSession(scanner: ScannerRow, event: EventRow):
       ticketBgUrl: event.ticket_bg_path ? (urls.get(event.ticket_bg_path) ?? null) : null,
       allowResale: event.allow_resale,
       waveNumber: event.wave_number ?? DEFAULT_WAVE_NUMBER,
+      wavePayLink: event.wave_pay_link ?? null,
     },
     progress: { issued: p.issued, scanned: p.scanned },
     sellableTypes: canSell

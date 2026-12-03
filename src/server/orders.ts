@@ -129,6 +129,7 @@ export async function getPublicEvent(slug: string): Promise<PublicEventDTO> {
     posterUrl: event.poster_path ? (urls.get(event.poster_path) ?? null) : null,
     ticketBgUrl: event.ticket_bg_path ? (urls.get(event.ticket_bg_path) ?? null) : null,
     waveNumber: event.wave_number ?? DEFAULT_WAVE_NUMBER,
+    wavePayLink: event.wave_pay_link ?? null,
     types,
     city: event.city,
     ...(organizer ? { organizer } : {}),

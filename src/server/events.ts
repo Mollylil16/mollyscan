@@ -1,7 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
-import { ORDER_TTL_HOURS } from "@/lib/format";
+import { ORDER_TTL_HOURS, WAVE_PAY_LINK_RE } from "@/lib/format";
 import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
 import type { EventDTO, TicketTypeDTO } from "@/types/contracts";
 import { admin, fetchAll, signPaths } from "./db";
@@ -56,13 +56,25 @@ const optionalText = (max: number) =>
     .transform((v) => (v ? v : v === undefined ? undefined : null));
 
 /** Numéro Wave : on garde les chiffres (« 07 05 01 95 09 » → « 0705019509 »), 8 à 15. null => défaut. */
-const waveNumberInput = z
+export const waveNumberInput = z
   .string()
   .max(32)
   .nullable()
   .optional()
   .transform((v) => (v === undefined ? undefined : v === null ? null : v.replace(/\D/g, "") || null))
   .refine((v) => v == null || /^[0-9]{8,15}$/.test(v), "Numéro Wave : 8 à 15 chiffres.");
+
+/**
+ * Lien de paiement Wave Business. On nettoie les espaces et on retire tout paramètre (?amount=…) ou
+ * ancre collés avec le lien : le montant est ajouté au moment du paiement. null => retirer le lien.
+ */
+export const wavePayLinkInput = z
+  .string()
+  .max(400)
+  .nullable()
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === null ? null : v.replace(/\s+/g, "").split(/[?#]/)[0] || null))
+  .refine((v) => v == null || (v.length <= 300 && WAVE_PAY_LINK_RE.test(v)), "Lien Wave invalide : il doit commencer par https://pay.wave.com/");
 
 const eventFields = {
   name: z.string().trim().min(2).max(120),
@@ -72,6 +84,7 @@ const eventFields = {
   allowResale: z.boolean(),
   resaleLimit: z.number().int().min(0).max(100_000).nullable().optional(),
   waveNumber: waveNumberInput,
+  wavePayLink: wavePayLinkInput,
   city: optionalText(60),
   listed: z.boolean().optional(),
   ticketTypes: ticketTypesInput,
@@ -151,6 +164,7 @@ export function toEventDTO(row: EventRow, types: TicketTypeRow[], urls: Map<stri
     allowResale: row.allow_resale,
     resaleLimit: row.resale_limit,
     waveNumber: row.wave_number,
+    wavePayLink: row.wave_pay_link,
     onlineSalesEnabled: row.online_sales_enabled,
     slug: row.slug,
     city: row.city,

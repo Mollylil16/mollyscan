@@ -6,7 +6,8 @@ import type { EventDTO, OrderDTO, OrderStatus, UpdateOnlineSalesInput } from "@/
 import { api, errorMessage } from "@/lib/client/api";
 import { useApi, useVisiblePolling } from "@/lib/client/hooks";
 import { appUrl, copyText, whatsappShareUrl } from "@/lib/client/share";
-import { formatFCFA, formatTime } from "@/lib/format";
+import { DEFAULT_WAVE_NUMBER, formatFCFA, formatTime } from "@/lib/format";
+import { cleanPayLink, payLinkError, WavePaymentFields, waveNumberError, type WaveMode } from "@/components/wave-payment-fields";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Badge, Card, ColorDot, ErrorState, Segmented, Skeleton, Switch } from "@/components/ui/misc";
@@ -26,14 +27,21 @@ function Settings({ event, onSaved }: { event: EventDTO; onSaved: () => void }) 
   const paid = event.ticketTypes.filter((t) => t.kind === "paid");
   const [enabled, setEnabled] = useState(!!event.onlineSalesEnabled);
   const [listed, setListed] = useState(event.listed ?? true);
+  const [waveMode, setWaveMode] = useState<WaveMode>(event.wavePayLink ? "link" : "number");
+  const [payLink, setPayLink] = useState(event.wavePayLink ?? "");
+  const [waveNumber, setWaveNumber] = useState(event.waveNumber ?? DEFAULT_WAVE_NUMBER);
   const [quotas, setQuotas] = useState<Record<string, string>>(() => Object.fromEntries(paid.map((t) => [t.id, String(t.onlineQuantity ?? 0)])));
   const [saving, setSaving] = useState(false);
   const url = event.slug ? appUrl(`/e/${event.slug}`) : null;
 
   async function save() {
+    const waveErr = waveMode === "link" ? payLinkError(payLink) : waveNumberError(waveNumber);
+    if (waveErr) return toast.error(waveErr);
     const body: UpdateOnlineSalesInput = {
       enabled,
       listed,
+      waveNumber,
+      wavePayLink: waveMode === "link" ? cleanPayLink(payLink) : null,
       quotas: paid.map((t) => ({ ticketTypeId: t.id, onlineQuantity: parseInt(quotas[t.id] || "0", 10) || 0 })),
     };
     if (enabled && body.quotas.every((q) => q.onlineQuantity === 0)) return toast.error("Indiquez au moins un quota en ligne supérieur à 0.");
@@ -79,6 +87,9 @@ function Settings({ event, onSaved }: { event: EventDTO; onSaved: () => void }) 
           label="Afficher dans la vitrine MollyScan"
           description="Liste publique des événements à venir (/evenements)."
         />
+        <div className="mt-4">
+          <WavePaymentFields mode={waveMode} onMode={setWaveMode} link={payLink} onLink={setPayLink} number={waveNumber} onNumber={setWaveNumber} />
+        </div>
         {paid.length === 0 ? (
           <p className="mt-3 text-sm text-subtle">Aucune catégorie payante : la vente en ligne n&apos;est pas possible.</p>
         ) : (

@@ -1,5 +1,5 @@
 import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
-import { DEFAULT_WAVE_NUMBER } from "@/lib/format";
+import { DEFAULT_WAVE_NUMBER, WAVE_PAY_LINK_RE } from "@/lib/format";
 import type { CreateEventInput, TicketKind } from "@/types/contracts";
 
 export type InfoDraft = { name: string; venue: string; city: string; date: string; time: string; description: string };
@@ -22,6 +22,9 @@ export type TicketsDraft = {
   resaleLimit: string;
   /** chiffres uniquement : numéro Wave qui reçoit les paiements (revente et vente en ligne) */
   waveNumber: string;
+  /** encaissement Wave : lien Wave Business (montant pré-rempli) ou numéro */
+  waveMode: "link" | "number";
+  wavePayLink: string;
   /** vente en ligne sur la page publique /e/:slug */
   onlineEnabled: boolean;
   /** visible dans la vitrine publique MollyScan (/evenements) */
@@ -77,6 +80,8 @@ export function initialTickets(): TicketsDraft {
     allowResale: false,
     resaleLimit: "",
     waveNumber: DEFAULT_WAVE_NUMBER,
+    waveMode: "number",
+    wavePayLink: "",
     onlineEnabled: false,
     listed: true,
   };
@@ -159,7 +164,12 @@ export function validateTickets(t: TicketsDraft): TicketsErrors {
   if (t.allowResale && t.resaleLimit && !(parseInt(t.resaleLimit, 10) > 0)) res.resaleLimit = "Indiquez un nombre positif, ou laissez vide.";
   if (t.onlineEnabled && totalOnline(t.categories, true) === 0)
     res.online = "Indiquez au moins une catégorie payante avec des billets « Vendus en ligne ».";
-  if ((t.allowResale || t.onlineEnabled) && !/^\d{8,15}$/.test(t.waveNumber)) res.waveNumber = "Numéro Wave à 10 chiffres, par exemple 07 05 01 95 09.";
+  if (t.allowResale || t.onlineEnabled) {
+    if (t.waveMode === "link") {
+      const c = t.wavePayLink.replace(/\s+/g, "").split(/[?#]/)[0];
+      if (!c || c.length > 300 || !WAVE_PAY_LINK_RE.test(c)) res.waveNumber = "Lien Wave Business invalide : il doit commencer par https://pay.wave.com/";
+    } else if (!/^\d{8,15}$/.test(t.waveNumber)) res.waveNumber = "Numéro Wave à 10 chiffres, par exemple 07 05 01 95 09.";
+  }
   return res;
 }
 
@@ -171,6 +181,7 @@ export function toCreateInput(info: InfoDraft, t: TicketsDraft, clientRef?: stri
   return {
     clientRef,
     waveNumber: t.allowResale || t.onlineEnabled ? t.waveNumber : null,
+    wavePayLink: (t.allowResale || t.onlineEnabled) && t.waveMode === "link" ? t.wavePayLink.replace(/\s+/g, "").split(/[?#]/)[0] : null,
     name: info.name.trim(),
     venue: info.venue.trim(),
     city: info.city.trim() || null,

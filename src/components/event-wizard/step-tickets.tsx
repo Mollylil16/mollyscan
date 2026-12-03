@@ -3,11 +3,12 @@
 import { AnimatePresence, m } from "motion/react";
 import { Check, Crown, Globe, Minus, Plus, Tag, Trash2, TriangleAlert } from "lucide-react";
 import { DEFAULT_TYPE_COLORS, INVITE_COLOR } from "@/lib/ticket-layout";
-import { formatFCFA, formatLocalPhone } from "@/lib/format";
+import { formatFCFA } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Field, TextField, inputClass } from "@/components/ui/field";
 import { Switch } from "@/components/ui/misc";
 import { CreativePicker, type CreaDraft } from "./creative-picker";
+import { WavePaymentFields } from "@/components/wave-payment-fields";
 import { cn } from "@/components/ui/cn";
 import {
   MAX_PER_TYPE,
@@ -402,18 +403,17 @@ export function StepTickets({
           />
         )}
         {(value.allowResale || value.onlineEnabled) && (
-          <TextField
-            className="mt-4"
-            label="Numéro Wave qui reçoit les paiements"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="off"
-            placeholder="07 05 01 95 09"
-            value={formatLocalPhone(value.waveNumber)}
-            onChange={(e) => onChange({ ...value, waveNumber: e.target.value.replace(/\D/g, "").slice(0, 15) })}
-            error={errors.waveNumber}
-            hint="Affiché aux vendeurs et sur la page de vente en ligne."
-          />
+          <div className="mt-4">
+            <WavePaymentFields
+              mode={value.waveMode}
+              onMode={(m) => onChange({ ...value, waveMode: m })}
+              link={value.wavePayLink}
+              onLink={(v) => onChange({ ...value, wavePayLink: v })}
+              number={value.waveNumber}
+              onNumber={(v) => onChange({ ...value, waveNumber: v })}
+              showErrors={!!errors.waveNumber}
+            />
+          </div>
         )}
       </div>
     </div>
