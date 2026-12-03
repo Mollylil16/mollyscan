@@ -48,3 +48,13 @@ export function formatLocalPhone(digits: string): string {
   return digits.replace(/\D/g, "").replace(/(\d{2})(?=\d)/g, "$1 ").trim();
 }
 export const ORDER_TTL_HOURS = 24;
+
+/** Lien Wave Business valide (https://pay.wave.com/...). */
+export const WAVE_PAY_LINK_RE = /^https:\/\/pay\.wave\.com\/[A-Za-z0-9_./-]+\/?$/;
+
+/** Lien Wave Business avec le montant pré-rempli (paramètre ?amount=). */
+export function waveAmountLink(payLink: string, amount: number): string {
+  const u = new URL(payLink);
+  u.searchParams.set("amount", String(Math.round(amount)));
+  return u.toString();
+}

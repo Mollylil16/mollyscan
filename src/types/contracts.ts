@@ -47,6 +47,8 @@ export interface EventDTO {
   /** Numéro Wave qui reçoit les paiements de la revente (format local affichable, ex. "0705019509").
    *  null => numéro par défaut de la plateforme (DEFAULT_WAVE_NUMBER). */
   waveNumber?: string | null;
+  /** Lien de paiement Wave Business (https://pay.wave.com/...), prioritaire sur waveNumber s'il est renseigné */
+  wavePayLink?: string | null;
   /** vente en ligne activée ; page publique /e/:slug */
   onlineSalesEnabled?: boolean;
   slug?: string;
@@ -132,6 +134,8 @@ export interface CreateEventInput {
   resaleLimit?: number | null;
   /** chiffres uniquement, 8..15 ; null/absent => numéro par défaut */
   waveNumber?: string | null;
+  /** lien Wave Business facultatif (https://pay.wave.com/...) */
+  wavePayLink?: string | null;
   /** UUID généré par l'assistant : rejouer la création avec la même clé renvoie le même brouillon (pas de doublon) */
   clientRef?: string;
   /** ville (filtre de la vitrine), <= 60 */
@@ -240,6 +244,8 @@ export interface ScannerSessionDTO {
     allowResale: boolean;
     /** numéro Wave effectif (celui de l'événement ou le défaut), à afficher en grand à l'écran de vente */
     waveNumber?: string;
+    /** lien Wave Business : l'écran de vente affiche un QR de ce lien avec ?amount= */
+    wavePayLink?: string | null;
   };
   progress: { issued: number; scanned: number };
   /** catégories vendables sur place (paid uniquement), vide si pas de droit de revente */
@@ -341,6 +347,8 @@ export interface PublicEventDTO {
   ticketBgUrl: string | null;
   /** numéro Wave à payer (événement sinon DEFAULT_WAVE_NUMBER) */
   waveNumber: string;
+  /** si présent : bouton « Payer X FCFA avec Wave » → waveAmountLink(wavePayLink, montant) */
+  wavePayLink?: string | null;
   types: OnlineTypeDTO[];
   organizer?: OrganizerCardDTO;
   city?: string | null;
@@ -395,6 +403,9 @@ export interface UpdateOnlineSalesInput {
   enabled: boolean;
   /** afficher dans la vitrine publique ; absent => inchangé */
   listed?: boolean;
+  /** moyen de paiement (absent => inchangé ; null => retirer) */
+  waveNumber?: string | null;
+  wavePayLink?: string | null;
   /** quotas en ligne par catégorie payante (0..5000) ; ne peut pas descendre sous le nombre déjà vendu/réservé */
   quotas: { ticketTypeId: string; onlineQuantity: number }[];
 }
